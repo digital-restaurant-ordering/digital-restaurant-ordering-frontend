@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet" />
+  <link rel="stylesheet" href="../../styles/variables.css" />
+  <link rel="stylesheet" href="../../styles/reset.css" />
+  <link rel="stylesheet" href="../../styles/typography.css" />
+  <link rel="stylesheet" href="../../styles/global.css" />
+  <link rel="stylesheet" href="../../styles/components.css" />
+  <link rel="stylesheet" href="../../styles/dashboard.css" />
+  <link rel="stylesheet" href="../../styles/kitchen.css" />
+  <link rel="icon" href="../../../public/favicon/favicon.ico?v=2" />
+  <title>Kitchen Display · Delish</title>
+  <link rel="stylesheet" href="../../styles/enhancements.css" />
+</head>
+<body>
+  <header class="kds-bar">
+    <h1>Kitchen Display</h1><span class="badge">Demo data</span>
+    <time id="clock"></time>
+    <button type="button" class="btn btn-outline btn-sm" id="reset"><span class="material-icons" aria-hidden="true">restart_alt</span>Reset demo</button>
+    <a class="btn btn-outline btn-sm" id="admin-link"><span class="material-icons" aria-hidden="true">dashboard</span>Admin dashboard</a>
+  </header>
+  <main class="board" id="board"></main>
+  <script type="module" src="./kitchen.js"></script>
+</body>
+</html>

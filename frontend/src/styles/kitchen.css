@@ -1,0 +1,20 @@
+/* Kitchen Display System */
+.kds-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4); background: var(--color-charcoal); color: var(--color-white); }
+.kds-bar h1 { font-size: 1.3rem; } .kds-bar time { margin-left: auto; } .kds-bar .btn { background: var(--color-white); color: var(--color-charcoal); }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); padding: var(--space-4); }
+.board section { display: grid; gap: var(--space-3); align-content: start; }
+.board h2 { font-size: 1.1rem; }
+.ticket { display: grid; gap: var(--space-2); padding: var(--space-4); }
+.ticket--placed, .ticket--accepted { border: 2px solid var(--color-red); }
+.ticket small { display: block; color: var(--color-muted); padding-left: var(--space-5); }
+.ticket ul { display: grid; gap: var(--space-3); padding: 0; list-style: none; }
+.ticket-item { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: var(--space-3); }
+.ticket-item__media { position: relative; display: grid; place-items: center; width: 72px; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-sm); background: var(--color-warm-gray); }
+.ticket-item__placeholder { color: var(--color-muted); font-size: 28px; }
+.ticket-item__media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.ticket-item__details { min-width: 0; }
+.ticket-item__name { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+.ticket-item__name strong { flex: none; }
+.ticket-item__details small { margin-top: 4px; padding-left: 0; }
+.btn-success { background: var(--color-success); color: var(--color-white); }
+@media (max-width: 860px) { .board { grid-template-columns: minmax(0, 1fr); } }

@@ -1,0 +1,40 @@
+:root {
+  /* Brand */
+  --color-white: #FFFFFF;
+  --color-almond: #FFFAF3;
+  --color-red: #F62440;
+  --color-red-hover: #D81C36;
+  --color-red-soft: #FFEDEF;
+  --color-charcoal: #252525;
+  --color-warm-gray: #F1EDE7;
+  --color-muted: #777777;
+  --color-border: #EAE5DE;
+  --color-footer: #000000;
+
+  /* Feedback (functional only, used sparingly) */
+  --color-success: #167A3E;
+  --color-success-soft: #E6F4EA;
+  --color-warning: #B26A00;
+  --color-error: #C8102E;
+
+  /* Type */
+  --font-heading: "Poppins", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+
+  /* Shape */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 2px rgba(37, 37, 37, 0.06);
+  --shadow-md: 0 6px 20px rgba(37, 37, 37, 0.08);
+  --motion-ease: cubic-bezier(.22, 1, .36, 1);
+  --transition: 220ms var(--motion-ease);
+  --transition-panel: 300ms var(--motion-ease);
+
+  /* Layout */
+  --container: 1180px;
+  --nav-height: 64px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 72px;
+}

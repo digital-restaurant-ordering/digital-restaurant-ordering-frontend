@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet" />
+  <link rel="stylesheet" href="../../styles/variables.css" />
+  <link rel="stylesheet" href="../../styles/reset.css" />
+  <link rel="stylesheet" href="../../styles/typography.css" />
+  <link rel="stylesheet" href="../../styles/global.css" />
+  <link rel="stylesheet" href="../../styles/components.css" />
+  <link rel="stylesheet" href="../../styles/dashboard.css" />
+  <link rel="icon" href="../../../public/favicon/favicon.ico?v=2" />
+  <title>Admin Dashboard · Delish</title>
+  <link rel="stylesheet" href="../../styles/enhancements.css" />
+  <link rel="stylesheet" href="../../styles/admin.css" />
+</head>
+<body class="admin" data-view="overview">
+  <aside class="sidebar" id="sidebar-root"></aside>
+  <div class="sidebar-scrim"></div>
+  <main class="panel">
+    <header class="row topbar"><button type="button" class="btn btn-outline menu-toggle" id="menu-btn" aria-label="Open menu" aria-expanded="false"><span class="material-icons" aria-hidden="true">menu</span></button><h1 id="title"></h1><span class="badge">Demo data</span></header>
+    <div id="view" aria-live="polite"></div>
+  </main>
+  <dialog id="dialog"></dialog>
+  <script type="module" src="./dashboard.js"></script>
+</body>
+</html>

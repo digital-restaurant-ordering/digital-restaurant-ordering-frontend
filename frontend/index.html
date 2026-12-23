@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/styles/variables.css" />
+  <link rel="stylesheet" href="./src/styles/reset.css" />
+  <link rel="stylesheet" href="./src/styles/typography.css" />
+  <link rel="stylesheet" href="./src/styles/global.css" />
+  <link rel="stylesheet" href="./src/styles/components.css" />
+  <link rel="stylesheet" href="./src/styles/customer.css" />
+  <link rel="icon" href="./public/favicon/favicon.ico?v=2" sizes="any" />
+  <link rel="icon" type="image/png" href="./public/favicon/favicon.png?v=2" />
+  <link rel="apple-touch-icon" href="./public/favicon/apple-touch-icon.png?v=2" />
+  <title>Delish · Good Food &amp; Happy Moments</title>
+  <link rel="stylesheet" href="./src/styles/enhancements.css" />
+</head>
+<body class="customer-site">
+  <div id="navbar-root"></div>
+  <main>
+    <div class="container">
+      <section class="hero" aria-labelledby="hero-title">
+        <div>
+          <span class="hero-badge"><span class="material-icons">local_fire_department</span>Freshly prepared from 20+ local kitchens</span>
+          <h1 id="hero-title">Good Food &amp; Happy Moments, Delivered Warm.</h1>
+          <p class="hero-lead">Discover chef-driven restaurants, customize every dish to your taste, and track your order live from the kitchen pass to your table.</p>
+          <form class="search-bar" id="hero-search" role="search">
+            <span class="material-icons" aria-hidden="true">search</span>
+            <label class="sr-only" for="hero-q">Search dishes</label>
+            <input id="hero-q" type="search" placeholder="Search restaurants, sweet fried pizza, sushi…" />
+            <button class="btn btn-primary" type="submit">Explore Food</button>
+          </form>
+          <div class="hero-perks">
+            <span><span class="material-icons">schedule</span>Avg. 25 min delivery</span>
+            <span><span class="material-icons">location_on</span>Live kitchen tracking</span>
+          </div>
+        </div>
+        <div class="hero-card" id="hero-card"></div>
+      </section>
+
+      <section class="section" aria-labelledby="featured-title">
+        <div class="section-head">
+          <div><h2 id="featured-title">Featured Restaurants</h2><p>Curated kitchens loved for consistent quality and fast delivery.</p></div>
+          <a class="link text-sm" id="all-restaurants-link" href="#">View All Restaurants</a>
+        </div>
+        <div class="card-grid" id="featured-grid"></div>
+      </section>
+
+      <section class="section" aria-labelledby="popular-title">
+        <div class="section-head">
+          <div><h2 id="popular-title">Popular Dishes Today</h2><p>Most ordered dishes across our partner kitchens.</p></div>
+          <a class="link text-sm" id="full-menu-link" href="#">Browse Full Menu</a>
+        </div>
+        <div class="card-grid" id="popular-grid"></div>
+      </section>
+
+      <section class="section">
+        <div class="promo">
+          <span class="promo-label">Special this week</span>
+          <h2>20% Off Family Pizza Bundles</h2>
+          <p>Gather everyone around the table. Order any family pizza bundle and save on your next delivery.</p>
+          <a class="btn btn-primary" id="promo-link" href="#">Claim Offer</a>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="how-title">
+        <div class="section-head"><div><h2 id="how-title">How Delish Works</h2><p>From craving to doorstep in three straightforward steps.</p></div></div>
+        <div class="steps" id="how-steps">
+          <div class="card step"><span class="material-icons">storefront</span><h3>Discover Local Kitchens</h3><p>Browse nearby restaurants by cuisine, delivery time, and ratings.</p></div>
+          <div class="card step"><span class="material-icons">tune</span><h3>Customize &amp; Place Order</h3><p>Select modifiers, add notes, choose dine-in, pickup, or delivery, and pay your way.</p></div>
+          <div class="card step"><span class="material-icons">timer</span><h3>Track Live Preparation</h3><p>Follow your order as the kitchen accepts, prepares, and hands it off.</p></div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <div id="footer-root"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

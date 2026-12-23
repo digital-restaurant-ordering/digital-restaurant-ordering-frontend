@@ -1,0 +1,14 @@
+.row { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.pad { padding: var(--space-4); }
+.badge { padding: 2px 10px; border-radius: var(--radius-pill); background: var(--color-warm-gray); color: var(--color-charcoal); font-size: 12px; text-transform: capitalize; }
+.badge--placed, .badge--accepted { background: var(--color-red-soft); color: var(--color-error); }
+.badge--ready { background: var(--color-success-soft); color: var(--color-success); }
+table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+th, td { padding: var(--space-3); text-align: left; border-bottom: 1px solid var(--color-border); }
+dialog { border: 0; border-radius: var(--radius-md); padding: var(--space-5); width: min(420px, 92vw); }
+dialog form { margin-top: var(--space-4); }
+.note { background: var(--color-red-soft); padding: var(--space-2); border-radius: var(--radius-sm); font-size: 13px; }
+@media (max-width: 860px) {
+  .admin, .split { grid-template-columns: minmax(0, 1fr); }
+  .sidebar nav { grid-auto-flow: column; overflow-x: auto; white-space: nowrap; }
+}

@@ -5,6 +5,7 @@ import { logout } from "../../services/auth.service.js";
 import { escapeHtml } from "../../utils/validators.js";
 import { brandHtml } from "../common/brand.js";
 import { showToast } from "../common/toast.js";
+import { accountLinksHtml } from "./account-links.js";
 
 const LINKS = [
   { label: "Home", href: ROUTES.home },
@@ -70,8 +71,7 @@ function actionsHtml({ firebaseUser, ready }, path) {
         <span class="material-icons">expand_more</span>
       </button>
       <div class="dropdown" id="account-menu" hidden>
-        <a href="${ROUTES.profile}"><span class="material-icons">person</span>My Profile</a>
-        <a href="${ROUTES.orders}"><span class="material-icons">receipt_long</span>My Orders</a>
+        ${accountLinksHtml()}
         <button type="button" id="logout-btn"><span class="material-icons">logout</span>Sign Out</button>
       </div>
     </div>`;

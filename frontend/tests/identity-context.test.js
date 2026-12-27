@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { authState, isCurrentFirebaseUser, setFirebaseUser } from "../src/state/auth.state.js";
+import { getDashboardRestaurants, hasDashboardMembership, hasRestaurantWideAdminMembership, hasUnscopedManagerMembership, readIdentityContext } from "../src/state/identity-context.js";
+
+test("parses the user and memberships from their separate API response envelopes", () => {
+  const user = { id: "db-user", full_name: "Pat" };
+  const memberships = [{ id: "membership-1", restaurant_id: "restaurant-1", branch_id: null, role: "admin", status: "active" }];
+  assert.deepEqual(readIdentityContext(
+    { ok: true, data: { success: true, user } },
+    { ok: true, data: { success: true, memberships } },
+  ), { profile: user, memberships });
+});
+
+test("switching Firebase accounts clears the previous user's profile and memberships", () => {
+  setFirebaseUser({ uid: "user-a" });
+  authState.set({ profile: { id: "profile-a" }, memberships: [{ id: "membership-a" }] });
+  setFirebaseUser({ uid: "user-b" });
+  assert.equal(authState.get().profile, null);
+  assert.deepEqual(authState.get().memberships, []);
+  assert.equal(isCurrentFirebaseUser("user-a"), false);
+  assert.equal(isCurrentFirebaseUser("user-b"), true);
+});
+
+test("a stale user's asynchronous result can be detected before state is written", () => {
+  setFirebaseUser({ uid: "user-a" });
+  const requestUid = authState.get().firebaseUser.uid;
+  setFirebaseUser({ uid: "user-b" });
+  assert.equal(isCurrentFirebaseUser(requestUid), false);
+});
+
+test("dashboard eligibility requires an active restaurant-wide Admin or branch-assigned Manager", () => {
+  assert.equal(hasDashboardMembership([{ role: "manager", branch_id: "branch-a", status: "active" }]), true);
+  assert.equal(hasDashboardMembership([{ role: "manager", branch_id: "branch-b", status: "active" }]), true);
+  assert.equal(hasDashboardMembership([{ role: "manager", branch_id: null, status: "active" }]), false);
+  assert.equal(hasDashboardMembership([{ role: "manager", branch_id: "branch-a", status: "inactive" }]), false);
+  assert.equal(hasDashboardMembership([{ role: "admin", branch_id: null, status: "active" }]), true);
+  assert.equal(hasDashboardMembership([{ role: "admin", branch_id: "branch-a", status: "active" }]), false);
+  for (const role of ["customer", "cashier", "server", "cook", "driver"]) {
+    assert.equal(hasDashboardMembership([{ role, branch_id: "branch-a", status: "active" }]), false);
+  }
+});
+
+test("dashboard restaurant choices include only distinct restaurants with eligible memberships", () => {
+  assert.deepEqual(getDashboardRestaurants([
+    { restaurant_id: "r1", restaurant_name: "One", role: "admin", branch_id: null, status: "active" },
+    { restaurant_id: "r1", restaurant_name: "One", role: "admin", branch_id: null, status: "active" },
+    { restaurant_id: "r2", restaurant_name: "Two", role: "manager", branch_id: "b2", status: "active" },
+    { restaurant_id: "r2", restaurant_name: "Two", role: "manager", branch_id: "b3", status: "active" },
+    { restaurant_id: "r3", restaurant_name: "Three", role: "manager", branch_id: null, status: "active" },
+    { restaurant_id: "r4", restaurant_name: "Four", role: "cashier", branch_id: "b4", status: "active" },
+    { restaurant_id: "r5", restaurant_name: "Five", role: "manager", branch_id: "b5", status: "inactive" },
+  ]), [{ id: "r1", name: "One" }, { id: "r2", name: "Two" }]);
+});
+
+test("only an active restaurant-wide Admin may have an empty branch list", () => {
+  const memberships = [
+    { restaurant_id: "r1", role: "admin", branch_id: null, status: "active" },
+    { restaurant_id: "r2", role: "admin", branch_id: "b2", status: "active" },
+  ];
+  assert.equal(hasRestaurantWideAdminMembership(memberships, "r1"), true);
+  assert.equal(hasRestaurantWideAdminMembership(memberships, "r2"), false);
+  assert.equal(hasRestaurantWideAdminMembership(memberships, "r3"), false);
+});
+
+test("active Manager memberships without a branch are flagged for review", () => {
+  assert.equal(hasUnscopedManagerMembership([{ role: "manager", branch_id: null, status: "active" }]), true);
+  assert.equal(hasUnscopedManagerMembership([{ role: "manager", branch_id: "branch-a", status: "active" }]), false);
+  assert.equal(hasUnscopedManagerMembership([{ role: "manager", branch_id: null, status: "inactive" }]), false);
+});

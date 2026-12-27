@@ -26,6 +26,12 @@
       <header class="page-head">
         <h1>Our Menu</h1>
         <p id="branch-line">Browse handcrafted dishes prepared to order.</p>
+        <label class="menu-branch-picker" for="branch-select">
+          <span>Choose a branch</span>
+          <select id="branch-select" aria-describedby="branch-line" disabled>
+            <option value="">Loading branches…</option>
+          </select>
+        </label>
       </header>
       <div class="toolbar">
         <div class="chips" id="chips" role="group" aria-label="Food categories"></div>

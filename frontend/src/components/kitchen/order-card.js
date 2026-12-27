@@ -1,4 +1,5 @@
 import { formatTime } from "../../utils/format-date.js";
+import { statusLabel } from "../../utils/order-status.js";
 import { escapeHtml as h } from "../../utils/validators.js";
 import { asset } from "../../config/app-config.js";
 import { findDishByOrderName } from "../../services/mock-data.js";
@@ -23,9 +24,15 @@ const orderItemHtml = (item) => {
 
 export const orderCardHtml = (o) => `
   <article class="card ticket ticket--${o.status}">
-    <header class="row"><h3>#${h(o.id)}</h3><span class="timer" data-since="${o.createdAt}"></span></header>
+    <header class="ticket-head">
+      <div>
+        <h3 class="ticket-id">#${h(o.id)}</h3>
+        <span class="badge badge--${String(o.status).toLowerCase()}">${h(statusLabel(o.status))}</span>
+      </div>
+      <span class="timer" data-since="${o.createdAt}" aria-label="Elapsed time"></span>
+    </header>
     <p class="text-sm text-muted">${h(o.type)} · Ordered ${formatTime(o.createdAt)}</p>
     <ul>${o.items.map(orderItemHtml).join("")}</ul>
     ${o.note ? `<p class="note"><strong>Special instructions:</strong> ${h(o.note)}</p>` : ""}
-    <button type="button" class="btn ${STYLE[o.status]} btn-block" data-advance="${h(o.id)}"><span class="material-icons" aria-hidden="true">${ICON[o.status]}</span>${LABEL[o.status]}</button>
+    <button type="button" class="btn ${STYLE[o.status]} btn-block kds-action" data-advance="${h(o.id)}"><span class="material-icons" aria-hidden="true">${ICON[o.status]}</span>${LABEL[o.status]}</button>
   </article>`;

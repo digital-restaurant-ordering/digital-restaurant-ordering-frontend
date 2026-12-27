@@ -1,19 +1,30 @@
 import { addToCart } from "../../state/cart.state.js";
 import { showToast } from "../common/toast.js";
-import { MOCK_BRANCH, MOCK_CURRENCY } from "../../services/mock-data.js"; // TODO: use the branch selected by the customer
+import { parseNumericPrice } from "../../services/catalog-client.js";
 
-/** Wires every [data-add] button inside `container` to the cart. */
+/** Wires every [data-add] button inside `container` to the cart safely. */
 export function bindAddToCart(container, getDish) {
   container.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-add]");
-    if (!btn) return;
+    if (!btn || btn.disabled) return;
     const found = getDish(btn.dataset.add);
     if (!found) return;
-    const dish = { ...found, currency: found.currency || MOCK_CURRENCY };
-    let result = addToCart(dish, MOCK_BRANCH.id);
+
+    const branchId = typeof found.branchId === "string" && found.branchId.trim() ? found.branchId.trim() : null;
+    const price = parseNumericPrice(found.price);
+    if (!branchId || price === null) {
+      showToast("Select a branch for pricing before adding this dish.", "error");
+      return;
+    }
+
+    const currency = typeof found.currency === "string" && found.currency.trim()
+      ? found.currency.trim().toUpperCase()
+      : "USD";
+    const dish = { ...found, branchId, price, currency };
+    let result = addToCart(dish, branchId);
     if (result === "branch-conflict") {
       if (!confirm("Your cart has items from another branch. Start a new cart with this dish?")) return;
-      result = addToCart(dish, MOCK_BRANCH.id, { replaceIfDifferentBranch: true });
+      result = addToCart(dish, branchId, { replaceIfDifferentBranch: true });
     }
     if (result === "added") showToast(`${dish.name} added to your cart.`);
     if (result === "currency-conflict") showToast("Your cart uses a different currency. Check out or clear it first.", "error");

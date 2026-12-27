@@ -1,6 +1,7 @@
 import { ROUTES } from "../../config/app-config.js";
 import { userService } from "../../services/user.service.js";
-import { authState } from "../../state/auth.state.js";
+import { authState, isCurrentFirebaseUser, setFirebaseUser } from "../../state/auth.state.js";
+import { readIdentityContext } from "../../state/identity-context.js";
 import { logout } from "../../services/auth.service.js";
 import { brandHtml } from "../../components/common/brand.js";
 
@@ -60,13 +61,26 @@ export function bindPasswordToggle(buttonId = "toggle-password", inputId = "pass
 
 /** README workflow after Firebase auth: POST /users/sync -> GET /users/me -> load profile -> navigate. */
 export async function completeSignIn() {
+  const uid = authState.get().firebaseUser?.uid;
+  if (!uid) throw new Error("Firebase sign-in did not provide an authenticated user.");
+
   const sync = await userService.sync();
   if (!sync.ok) throw new Error(sync.error.message);
+  if (!isCurrentFirebaseUser(uid)) return false;
+
   const me = await userService.getMe();
   if (!me.ok) throw new Error(me.error.message);
-  authState.set({ profile: me.data });
+  if (!isCurrentFirebaseUser(uid)) return false;
+
+  const membershipResult = await userService.getMemberships();
+  if (!membershipResult.ok) throw new Error(membershipResult.error.message);
+  if (!isCurrentFirebaseUser(uid)) return false;
+
+  const { profile, memberships } = readIdentityContext(me, membershipResult);
+  authState.set({ profile, memberships });
   showAlert("Signed in. Taking you to your page…", "success");
   location.href = getRedirectTarget();
+  return true;
 }
 
 /** Runs the Firebase step, then the backend step; signs out if the backend rejects the user. */
@@ -74,22 +88,30 @@ export async function runAuth({ firebaseStep, getErrorMessage, onBusy, showAlert
   if (authRequestInFlight) return;
   authRequestInFlight = true;
   let redirecting = false;
+  let uid = null;
   try {
     showAlertFn("");
     onBusy(true);
     try {
-      await firebaseStep();
+      const firebaseUser = await firebaseStep();
+      if (firebaseUser?.uid) {
+        setFirebaseUser(firebaseUser);
+        uid = firebaseUser.uid;
+      }
     } catch (error) {
       showAlertFn(getErrorMessage(error));
       return;
     }
 
     try {
-      await completeSignIn();
+      const completed = await completeSignIn();
+      if (!completed) return;
       redirecting = true;
     } catch (error) {
-      await logout();
-      showAlertFn(`Your account was created or signed in, but we couldn't load your profile: ${error.message}`);
+      if (uid && isCurrentFirebaseUser(uid)) {
+        await logout();
+        showAlertFn(`Your account was created or signed in, but we couldn't load your profile: ${error.message}`);
+      }
     }
   } finally {
     authRequestInFlight = false;

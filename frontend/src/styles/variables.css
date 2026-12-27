@@ -1,40 +1,55 @@
 :root {
-  /* Brand */
+  /* Brand (WCAG 2.2 AA accessible palette) */
   --color-white: #FFFFFF;
   --color-almond: #FFFAF3;
-  --color-red: #F62440;
-  --color-red-hover: #D81C36;
-  --color-red-soft: #FFEDEF;
+  --color-red: #D71936;
+  --color-red-hover: #B9142D;
+  --color-red-soft: #FFF0F2;
   --color-charcoal: #252525;
+  --color-body: #45413D;
   --color-warm-gray: #F1EDE7;
-  --color-muted: #777777;
-  --color-border: #EAE5DE;
+  --color-muted: #625D57;
+  --color-border: #E7DED3;
+  --color-border-strong: #D5C9BA;
   --color-footer: #000000;
 
-  /* Feedback (functional only, used sparingly) */
+  /* Feedback (semantic, functional only) */
   --color-success: #167A3E;
   --color-success-soft: #E6F4EA;
-  --color-warning: #B26A00;
-  --color-error: #C8102E;
+  --color-warning: #9A5700;
+  --color-warning-soft: #FDF3E3;
+  --color-error: #B42335;
+  --color-error-soft: #FCEEEF;
 
-  /* Type */
-  --font-heading: "Poppins", system-ui, sans-serif;
-  --font-body: "Inter", system-ui, sans-serif;
+  /* Typography */
+  --font-heading: "Poppins", system-ui, -apple-system, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
 
-  /* Shape */
+  /* Shape & Elevation (restrained, consistent) */
   --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 18px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
-  --shadow-sm: 0 1px 2px rgba(37, 37, 37, 0.06);
-  --shadow-md: 0 6px 20px rgba(37, 37, 37, 0.08);
-  --motion-ease: cubic-bezier(.22, 1, .36, 1);
-  --transition: 220ms var(--motion-ease);
-  --transition-panel: 300ms var(--motion-ease);
+  --shadow-sm: 0 1px 3px rgba(37, 37, 37, 0.05), 0 1px 2px rgba(37, 37, 37, 0.04);
+  --shadow-md: 0 8px 24px rgba(37, 37, 37, 0.08), 0 2px 6px rgba(37, 37, 37, 0.04);
+  --shadow-lg: 0 16px 40px rgba(37, 37, 37, 0.11), 0 4px 12px rgba(37, 37, 37, 0.05);
+  --shadow-red: 0 6px 16px rgba(215, 25, 54, 0.22);
 
-  /* Layout */
+  /* Motion */
+  --motion-ease: cubic-bezier(.22, 1, .36, 1);
+  --motion-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --transition: 200ms var(--motion-ease);
+  --transition-panel: 280ms var(--motion-ease);
+
+  /* Layout & 4px Spacing Scale */
   --container: 1180px;
   --nav-height: 64px;
-  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
-  --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 72px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
 }

@@ -1,10 +1,12 @@
 import { api } from "./api.service.js";
 
-// Endpoints confirmed by the backend: POST /users/sync, GET /users/me, PATCH /users/me.
+// User profile and membership endpoints return separate backend-owned resources.
 export const userService = {
   /** Links the signed-in Firebase user to the backend user. The ID token identifies the user. */
   sync: () => api.post("/users/sync"),
   getMe: () => api.get("/users/me"),
-  // PATCH body fields are not documented yet; confirm with the Backend Developer before using.
+  getMemberships: () => api.get("/users/me/memberships"),
+  getDashboardBranches: (restaurantId) => api.get(`/restaurants/${encodeURIComponent(restaurantId)}/branches`),
+  // PATCH accepts full_name and/or phone.
   updateMe: (changes) => api.patch("/users/me", changes),
 };

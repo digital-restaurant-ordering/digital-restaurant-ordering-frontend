@@ -1,10 +1,14 @@
-import { ROUTES } from "../../config/app-config.js";
+import { getRoute } from "../../config/app-config.js";
 import { escapeHtml } from "../../utils/validators.js";
 import { formatCurrency } from "../../utils/format-currency.js";
 import { mediaHtml } from "./media.js";
 
-export const restaurantCardHtml = (r) => `
-  <a class="card restaurant-card" href="${ROUTES.restaurants}?id=${encodeURIComponent(r.id)}">
+export const restaurantCardHtml = (r) => {
+  const restaurantsRoute = getRoute("restaurants");
+  const tag = restaurantsRoute ? "a" : "article";
+  const href = restaurantsRoute ? ` href="${restaurantsRoute}?id=${encodeURIComponent(r.id)}"` : "";
+  return `
+  <${tag} class="card restaurant-card"${href}>
     ${mediaHtml(r.image, r.name, "media-wide")}
     <div class="card-body">
       <div class="card-title-row">
@@ -19,4 +23,5 @@ export const restaurantCardHtml = (r) => `
           : `<span>${formatCurrency(r.deliveryFee, r.currency)} Delivery</span>`}
       </div>
     </div>
-  </a>`;
+  </${tag}>`;
+};

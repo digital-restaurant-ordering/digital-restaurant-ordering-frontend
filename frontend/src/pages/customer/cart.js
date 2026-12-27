@@ -1,4 +1,4 @@
-import { ROUTES } from "../../config/app-config.js";
+import { getRoute, ROUTES } from "../../config/app-config.js";
 import { cartState, setQuantity, removeItem, clearCart } from "../../state/cart.state.js";
 import { authState } from "../../state/auth.state.js";
 import { fetchDishes, MOCK_BRANCH, MOCK_CURRENCY } from "../../services/mock-data.js";
@@ -7,6 +7,15 @@ import { bindAddToCart } from "../../components/customer/add-to-cart.js";
 import { stepperHtml } from "../../components/customer/stepper.js";
 import { escapeHtml } from "../../utils/validators.js";
 import { formatCurrency } from "../../utils/format-currency.js";
+
+export function checkoutButtonHtml() {
+  const hasCheckout = Boolean(getRoute("checkout"));
+  const disabled = hasCheckout ? "" : " disabled aria-disabled=\"true\" aria-describedby=\"checkout-note\"";
+  const note = hasCheckout
+    ? ""
+    : `<p class="text-muted text-sm" id="checkout-note" style="margin-top:8px;text-align:center">Online checkout is not available yet. Your cart is saved locally.</p>`;
+  return `<button class="btn btn-primary btn-block" type="button" id="checkout-btn"${disabled}>Proceed to Checkout</button>${note}`;
+}
 
 export function initialize() {
   const $ = (id) => document.getElementById(id);
@@ -78,7 +87,7 @@ export function initialize() {
           <div><dt>Subtotal</dt><dd>${formatCurrency(subtotal, currency)}</dd></div>
           <div><dt>Fees &amp; final total</dt><dd class="text-muted">Calculated at checkout</dd></div>
         </dl>
-        <button class="btn btn-primary btn-block" type="button" id="checkout-btn">Proceed to Checkout</button>
+        ${checkoutButtonHtml()}
         <a class="btn btn-outline btn-block" href="${ROUTES.menu}" style="margin-top:8px">Add More Dishes</a>
       </aside>
     </div>`;
@@ -100,6 +109,8 @@ export function initialize() {
   });
 
   async function proceedToCheckout() {
+    const checkoutRoute = getRoute("checkout");
+    if (!checkoutRoute) return;
     if (!authState.get().ready) {
       await new Promise((resolve) => {
         const unsubscribe = authState.subscribe((state) => {
@@ -111,8 +122,8 @@ export function initialize() {
       });
     }
     location.href = authState.get().firebaseUser
-      ? ROUTES.checkout
-      : `${ROUTES.login}?redirect=${encodeURIComponent(ROUTES.checkout)}`;
+      ? checkoutRoute
+      : `${ROUTES.login}?redirect=${encodeURIComponent(checkoutRoute)}`;
   }
 
   bindAddToCart($("suggest-grid"), (id) => suggestions.find((dish) => dish.id === id));

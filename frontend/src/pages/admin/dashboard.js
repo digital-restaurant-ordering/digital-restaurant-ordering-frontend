@@ -1,12 +1,20 @@
 import { renderSidebar, NAV, icon, pageHref } from "../../components/admin/sidebar.js";
 import { showToast } from "../../components/common/toast.js";
-import { orderService, orderTotal, NEXT_STATUS } from "../../services/order.service.js";
+import { orderService, getBranchDashboardSummary, getBranchOrderDetails, getBranchOrders, updateOrderStatus, orderTotal, NEXT_STATUS } from "../../services/order.service.js";
+import { createOverviewController, getDataBadgeText, renderOverviewHtml } from "./overview-controller.js";
+import { createOrderDetailsController, createOrderStatusController, createOrdersController, renderOrderDetailsHtml, renderOrdersHtml } from "./orders-controller.js";
 import { paymentService } from "../../services/payment.service.js";
 import { adminService } from "../../services/admin-collections.js";
 import { statusLabel } from "../../utils/order-status.js";
 import { formatCurrency as money } from "../../utils/format-currency.js";
 import { escapeHtml as h } from "../../utils/validators.js";
 import { SECTIONS } from "./sections.js";
+import { ROUTES } from "../../config/app-config.js";
+import { isFirebaseConfigured, getIdToken, waitForAuthReady } from "../../services/auth.service.js";
+import { userService } from "../../services/user.service.js";
+import { authState, isCurrentFirebaseUser } from "../../state/auth.state.js";
+import { getDashboardRestaurants, hasDashboardMembership, hasRestaurantWideAdminMembership, hasUnscopedManagerMembership, readIdentityContext } from "../../state/identity-context.js";
+import { connectSocket, disconnectSocket, joinBranchRoom, leaveBranchRoom, onSocket } from "../../services/socket.service.js";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view"), dialog = $("dialog");
@@ -16,7 +24,7 @@ const sum = (orders) => orders.reduce((s, o) => s + orderTotal(o), 0);
 const day = (t) => new Date(t).toLocaleDateString("en-CA");
 const card = (title, body, link = "") => `<section class="card pad"><div class="row"><h2>${title}</h2>${link}</div>${body}</section>`;
 const table = (heads, rows) => `<div class="table-wrap"><table><thead><tr>${heads.map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr class="empty"><td colspan="${heads.length}">Nothing to show.</td></tr>`}</tbody></table></div>`;
-const badge = (s) => `<span class="badge badge--${s}">${h(statusLabel(s))}</span>`;
+const badge = (s) => `<span class="badge badge--${String(s).toLowerCase()}">${h(statusLabel(s))}</span>`;
 const thumb = (item) => (item?.image ? `<img class="thumb" src="${h(item.image)}" alt="">` : `<span class="thumb">${icon("restaurant")}</span>`);
 const orderRows = (list, manage) => list.map((o) => `<tr><td>#${h(o.id)}</td><td>${h(o.customer)}</td><td>${h(o.type)}</td><td>${money(orderTotal(o))}</td><td>${badge(o.status)}</td>
   <td><div class="admin-action-row"><button type="button" class="admin-action" data-view="${h(o.id)}" aria-label="View order #${h(o.id)}" title="View" data-tooltip="View">${icon("visibility")}</button>${manage && NEXT_STATUS[o.status] ? `<button type="button" class="btn btn-outline btn-sm" data-next="${h(o.id)}">Mark ${statusLabel(NEXT_STATUS[o.status]).toLowerCase()}</button>` : ""}</div></td></tr>`);
@@ -30,20 +38,146 @@ function chart(orders) {
 }
 
 let orders = [], rows = [], query = "", filter = "", from = day(Date.now() - 6 * 864e5), to = day(Date.now()), lastRoute;
+let dashboardRestaurants = [], accessibleBranches = [], selectedRestaurantId = "", selectedBranchId = "", dashboardUid = "", scopeRequestSequence = 0;
+let dashboardMemberships = [];
+let statusSocketUnsubscribe = null;
+let lastRealtimeStatus = "";
+const SCOPE_STORAGE_KEY = "delish.admin.scope";
+function saveDashboardScope(uid, restaurantId, branchId) {
+  try {
+    sessionStorage.setItem(SCOPE_STORAGE_KEY, JSON.stringify({ uid, restaurantId, branchId }));
+  } catch { /* ignore storage errors */ }
+}
+function readDashboardScope(uid) {
+  try {
+    const raw = sessionStorage.getItem(SCOPE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.uid === uid ? parsed : null;
+  } catch { return null; }
+}
+const overviewController = createOverviewController({
+  fetchSummary: getBranchDashboardSummary,
+  onStateChange: () => {
+    updateDataBadge();
+    if (route() === "overview") {
+      const body = $("body");
+      if (body) {
+        const branchName = accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+        body.innerHTML = renderOverviewHtml(overviewController.getState(), { branchName });
+      }
+    }
+  },
+  onUnauthenticated: () => redirectToLogin(),
+});
+let modalStatusError = "";
+function renderOrdersView() {
+  if (route() !== "orders") return;
+  const body = $("body");
+  if (body) {
+    const branchName = accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+    body.innerHTML = renderOrdersHtml(ordersController.getState(), {
+      branchName,
+      memberships: dashboardMemberships,
+      restaurantId: selectedRestaurantId,
+      pendingOrderIds: orderStatusController.getPendingIds(),
+    });
+  }
+}
+function renderOrderDetailsDialog() {
+  if (dialog.open && route() === "orders") {
+    dialog.innerHTML = renderOrderDetailsHtml(orderDetailsController.getState(), {
+      memberships: dashboardMemberships,
+      restaurantId: selectedRestaurantId,
+      pendingOrderIds: orderStatusController.getPendingIds(),
+      statusError: modalStatusError,
+    });
+  }
+}
+const ordersController = createOrdersController({
+  fetchOrders: getBranchOrders,
+  onStateChange: () => {
+    updateDataBadge();
+    renderOrdersView();
+  },
+  onUnauthenticated: () => redirectToLogin(),
+});
+const orderDetailsController = createOrderDetailsController({
+  fetchOrderDetails: getBranchOrderDetails,
+  onStateChange: () => renderOrderDetailsDialog(),
+  onUnauthenticated: () => redirectToLogin(),
+});
+const orderStatusController = createOrderStatusController({
+  updateStatus: updateOrderStatus,
+  onPendingChange: () => {
+    renderOrdersView();
+    renderOrderDetailsDialog();
+  },
+  onSuccess: (updatedOrder) => {
+    modalStatusError = "";
+    ordersController.applyOrderUpdate(updatedOrder);
+    orderDetailsController.applyOrderUpdate(updatedOrder);
+    showToast(`Order #${updatedOrder.order_number || updatedOrder.id} is now ${statusLabel(updatedOrder.status).toLowerCase()}.`, "success");
+  },
+  onError: (error) => {
+    modalStatusError = error.message;
+    renderOrderDetailsDialog();
+    showToast(error.message, "error");
+  },
+  onUnauthenticated: () => redirectToLogin(),
+});
+
+function handleRealtimeStatus(event) {
+  if (!event || event.branch_id !== selectedBranchId || !accessibleBranches.some((branch) => branch.id === event.branch_id)) return;
+  const key = `${event.order_id}:${event.status}:${event.updated_at ?? ""}`;
+  if (key === lastRealtimeStatus) return;
+  lastRealtimeStatus = key;
+  const updatedOrder = {
+    id: event.order_id,
+    branch_id: event.branch_id,
+    order_number: event.order_number,
+    status: event.status,
+    updated_at: event.updated_at,
+  };
+  ordersController.applyOrderUpdate(updatedOrder);
+  orderDetailsController.applyOrderUpdate(updatedOrder);
+}
+
+async function selectRealtimeBranch(branchId, restaurantId) {
+  if (!branchId || !accessibleBranches.some((branch) => branch.id === branchId)) return;
+  await connectSocket(getIdToken);
+  await joinBranchRoom(branchId, restaurantId);
+}
+
+statusSocketUnsubscribe = onSocket("order:status_updated", handleRealtimeStatus);
+window.addEventListener("pagehide", () => {
+  statusSocketUnsubscribe?.();
+  disconnectSocket();
+}, { once: true });
+function updateDataBadge() {
+  const badgeEl = document.querySelector(".topbar .badge");
+  if (badgeEl) {
+    const activeState = route() === "orders" ? ordersController.getState() : overviewController.getState();
+    badgeEl.textContent = getDataBadgeText(route(), activeState);
+  }
+}
 const route = () => document.body.dataset.view;
 const matches = (x) => JSON.stringify({ ...x, image: "" }).toLowerCase().includes(query.toLowerCase());
 
 const VIEWS = {
-  async overview() {
-    const menu = (await adminService.list("menu")).data;
-    const top = sold(orders);
-    const max = Math.max(...SUMMARY.map((s) => orders.filter((o) => o.status === s).length), 1);
-    return stats([["Total Orders", orders.length, "receipt_long"], ["Total Revenue", money(sum(orders)), "payments"], ["Total Customers", new Set(orders.map((o) => o.customer)).size, "group"], ["Popular Dishes", top.length, "local_fire_department"]])
-      + `<div class="split">${card("Sales Overview", chart(orders))}${card("Order Status Summary", SUMMARY.map((s) => { const n = orders.filter((o) => o.status === s).length; return `<div class="row"><span>${statusLabel(s)}</span><span>${n} orders</span></div><progress class="${s}" max="${max}" value="${n}"></progress>`; }).join(""), '<a class="link" href="${pageHref("orders")}">View All</a>')}</div>
-      <div class="split">${card("Recent Orders", table(HEADS, orderRows([...orders].sort((a, b) => b.createdAt - a.createdAt).slice(0, 4))), '<a class="link" href="${pageHref("orders")}">Manage Orders</a>')}${card("Popular Food Items", top.slice(0, 4).map(([name, d]) => `<div class="food">${thumb(menu.find((m) => m.name === name))}<span>${h(name)}<small>${d.qty} ordered</small></span><b>${money(d.price)}</b></div>`).join(""), '<a class="link" href="${pageHref("menu")}">Edit Menu</a>')}</div>`;
+  overview() {
+    const branchName = accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+    return renderOverviewHtml(overviewController.getState(), { branchName });
   },
-  orders: () => card("Orders", table(HEADS, orderRows(orders.filter((o) => (!filter || o.status === filter) && matches(o)), true))),
-  payments: async () => card("Payment records", table(["Order", "Customer", "Method", "Amount", "Status"], (await paymentService.list()).data.filter((o) => (!filter || o.paid === filter) && matches(o)).map((o) => `<tr><td>#${h(o.id)}</td><td>${h(o.customer)}</td><td>${o.method}</td><td>${money(o.amount)}</td><td>${badge(o.paid)}</td></tr>`))),
+  orders() {
+    const branchName = accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+    return renderOrdersHtml(ordersController.getState(), { branchName });
+  },
+  payments: async () => {
+    const list = (await paymentService.list()).data.filter((o) => (!filter || o.paid === filter) && matches(o));
+    const rowsHtml = list.map((o) => `<tr><td class="col-order"><span class="order-id">#${h(o.id)}</span></td><td class="col-customer">${h(o.customer)}</td><td class="col-method"><span class="payment-method">${h(o.method)}</span></td><td class="col-amount">${money(o.amount)}</td><td class="col-status">${badge(o.paid)}</td></tr>`);
+    return `<section class="card table-card payments-card"><div class="table-card-head"><div><h2>Payment records</h2><p class="text-muted text-sm">${list.length} ${list.length === 1 ? "transaction" : "transactions"}</p></div></div>${table(["Order", "Customer", "Method", "Amount", "Status"], rowsHtml)}</section>`;
+  },
   reports() {
     const list = orders.filter((o) => day(o.createdAt) >= from && day(o.createdAt) <= to);
     return `<div class="filters"><label>From <input class="input" type="date" data-date="from" value="${from}"></label><label>To <input class="input" type="date" data-date="to" value="${to}"></label></div>`
@@ -74,21 +208,84 @@ async function crud(name) {
 
 async function draw() {
   const name = route();
-  try { $("body").innerHTML = SECTIONS[name] ? await crud(name) : await VIEWS[name](); }
-  catch { $("body").innerHTML = '<p class="note">Couldn’t load this section. Reload the page.</p>'; }
+  try {
+    if (name === "overview") {
+      const branchName = accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+      $("body").innerHTML = renderOverviewHtml(overviewController.getState(), { branchName });
+      return;
+    }
+    if (name === "orders") {
+      renderOrdersView();
+      return;
+    }
+    $("body").innerHTML = SECTIONS[name] ? await crud(name) : await VIEWS[name]();
+  } catch { $("body").innerHTML = '<p class="note">Couldn’t load this section. Reload the page.</p>'; }
 }
 
 async function render() {
   const name = route();
+  updateDataBadge();
   if (name !== lastRoute) { query = filter = ""; lastRoute = name; dialog.close(); }
   $("title").textContent = NAV.find(([id]) => id === name)[1];
   document.querySelectorAll(".sidebar nav a").forEach((a) => a.classList.toggle("is-active", a.getAttribute("href") === pageHref(name)));
   const options = { orders: STATUSES, payments: ["Paid", "Pending"] }[name];
-  view.innerHTML = `<div class="filters">${options || SECTIONS[name] ? '<input class="input" type="search" id="search" placeholder="Search" aria-label="Search">' : ""}
-    ${options ? `<select class="input" id="filter" aria-label="Status"><option value="">All statuses</option>${options.map((s) => `<option value="${s}">${statusLabel(s)}</option>`).join("")}</select>` : ""}
+  view.innerHTML = `${hasUnscopedManagerMembership(dashboardMemberships) ? '<p class="note">An active Manager membership with no branch assignment was found for this account. It grants no branch access and needs administrator review.</p>' : ""}<div class="filters">${dashboardRestaurants.length > 1 ? `<label class="dashboard-scope-label">Restaurant<select class="input" id="dashboard-restaurant" aria-label="Restaurant">${dashboardRestaurants.map((r) => `<option value="${h(r.id)}" ${r.id === selectedRestaurantId ? "selected" : ""}>${h(r.name)}</option>`).join("")}</select></label>` : ""}
+    ${accessibleBranches.length > 1 ? `<label class="dashboard-scope-label">Branch<select class="input" id="dashboard-branch" aria-label="Branch">${accessibleBranches.map((b) => `<option value="${h(b.id)}" ${b.id === selectedBranchId ? "selected" : ""}>${h(b.name)}</option>`).join("")}</select></label>` : ""}
+    ${(name !== "orders" && (options || SECTIONS[name])) ? `<div class="admin-search-wrap">${icon("search")}<input class="input" type="search" id="search" placeholder="${name === "payments" ? "Search order ID, customer, or method…" : "Search"}" aria-label="Search"></div>` : ""}
+    ${options ? `<select class="input" id="filter" aria-label="Status"><option value="">All statuses</option>${options.map((s) => `<option value="${s}" ${filter === s ? "selected" : ""}>${statusLabel(s)}</option>`).join("")}</select>` : ""}
     ${SECTIONS[name] ? `<button type="button" class="btn btn-primary" data-edit="new">${icon("add")}Add ${SECTIONS[name].one}</button>` : ""}</div><div id="body"><p class="text-muted">Loading…</p></div>`;
+  if (name === "overview") {
+    await overviewController.load({
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+    });
+    return;
+  }
+  if (name === "orders") {
+    await ordersController.load({
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      status: filter,
+      limit: 20,
+      offset: 0,
+    });
+    return;
+  }
   orders = (await orderService.list()).data;
   await draw();
+}
+
+async function loadRestaurantScope(restaurantId, preferredBranchId = "") {
+  if (!dashboardRestaurants.some((restaurant) => restaurant.id === restaurantId)) return false;
+  const requestSequence = ++scopeRequestSequence;
+  const result = await userService.getDashboardBranches(restaurantId);
+  if (requestSequence !== scopeRequestSequence) return false;
+  if (!isCurrentFirebaseUser(dashboardUid)) return false;
+  if (!result.ok || result.data?.success !== true || !Array.isArray(result.data?.branches)) {
+    location.replace(result.status === 401 ? ROUTES.login : ROUTES.home);
+    return false;
+  }
+  const previousBranchId = selectedBranchId;
+  accessibleBranches = result.data.branches.filter((branch) =>
+    branch && typeof branch.id === "string" && typeof branch.name === "string"
+      && branch.restaurant_id === restaurantId);
+  if (!accessibleBranches.length && !hasRestaurantWideAdminMembership(authState.get().memberships, restaurantId)) {
+    if (selectedBranchId) await leaveBranchRoom(selectedBranchId);
+    selectedRestaurantId = restaurantId;
+    selectedBranchId = "";
+    view.innerHTML = '<section class="card pad"><h2>Branch access unavailable</h2><p>No active assigned branch was returned for this Manager membership.</p></section>';
+    return false;
+  }
+  selectedRestaurantId = restaurantId;
+  selectedBranchId = accessibleBranches.some((branch) => branch.id === preferredBranchId)
+    ? preferredBranchId : (accessibleBranches[0]?.id ?? "");
+  if (previousBranchId && previousBranchId !== selectedBranchId) await leaveBranchRoom(previousBranchId);
+  saveDashboardScope(dashboardUid, selectedRestaurantId, selectedBranchId);
+  await selectRealtimeBranch(selectedBranchId, selectedRestaurantId);
+  await render();
+  return true;
 }
 
 async function openForm(name, item) {
@@ -99,8 +296,8 @@ async function openForm(name, item) {
     if (type === "checks") return `<fieldset><legend>${label}</legend>${opts.map((o) => `<label class="checkbox"><input type="checkbox" name="${k}" value="${o}" ${value.includes(o) ? "checked" : ""}>${o}</label>`).join("")}</fieldset>`;
     const control = type === "select" ? `<select class="input" name="${k}" required>${opts.map((o) => `<option ${o === value ? "selected" : ""}>${h(o)}</option>`).join("")}</select>`
       : type === "textarea" ? `<textarea class="input" name="${k}" rows="4" required>${h(value)}</textarea>`
-      : type === "file" ? `<input class="input" type="file" name="${k}" accept="image/*">`
-      : `<input class="input" name="${k}" type="${type === "optional" ? "text" : type}" ${type === "number" ? 'min="0" step="0.01"' : ""} value="${h(String(value))}" ${type === "optional" ? "" : "required"}>`;
+        : type === "file" ? `<input class="input" type="file" name="${k}" accept="image/*">`
+          : `<input class="input" name="${k}" type="${type === "optional" ? "text" : type}" ${type === "number" ? 'min="0" step="0.01"' : ""} value="${h(String(value))}" ${type === "optional" ? "" : "required"}>`;
     return `<label class="field">${label}${control}</label>`;
   }));
   dialog.innerHTML = `<form id="record"><h2>${item.id ? "Edit" : "Add"} ${SECTIONS[name].one}</h2>${inputs.join("")}<div class="row"><button type="button" class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`;
@@ -292,6 +489,44 @@ document.querySelector("main").addEventListener("click", async (e) => {
     dialog.showModal();
     $("confirm").onclick = async () => done(await adminService.remove(name, item.id), "Deleted (demo)");
   }
+  if (d.branchOrderView) {
+    modalStatusError = "";
+    dialog.innerHTML = renderOrderDetailsHtml({ status: "loading", details: null });
+    dialog.showModal();
+    await orderDetailsController.load({
+      branchId: selectedBranchId,
+      orderId: d.branchOrderView,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      loadedOrders: ordersController.getState().orders,
+    });
+  }
+  if (d.orderTransition) {
+    modalStatusError = "";
+    await orderStatusController.transition({
+      orderId: d.orderTransition,
+      nextStatus: d.nextStatus,
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      loadedOrders: ordersController.getState().orders,
+      memberships: dashboardMemberships,
+    });
+  }
+  if (d.ordersPage) {
+    const current = ordersController.getState();
+    const nextOffset = d.ordersPage === "next"
+      ? current.offset + current.limit
+      : Math.max(0, current.offset - current.limit);
+    await ordersController.load({
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      status: filter,
+      limit: current.limit,
+      offset: nextOffset,
+    });
+  }
   if (d.next) {
     const result = await orderService.advance(d.next);
     showToast(result.ok ? "Status updated (demo)" : result.error.message, result.ok ? "success" : "error");
@@ -311,17 +546,166 @@ document.querySelector("main").addEventListener("click", async (e) => {
     } catch { out.textContent = "Couldn't load your account. Check the Firebase config and sign in."; }
   }
 });
-dialog.addEventListener("click", (e) => e.target.closest("[data-close]") && dialog.close());
+dialog.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-close]")) {
+    dialog.close();
+    return;
+  }
+  const btn = e.target.closest("[data-order-transition]");
+  if (btn) {
+    modalStatusError = "";
+    await orderStatusController.transition({
+      orderId: btn.dataset.orderTransition,
+      nextStatus: btn.dataset.nextStatus,
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      loadedOrders: ordersController.getState().orders,
+      memberships: dashboardMemberships,
+    });
+  }
+});
+dialog.addEventListener("close", () => {
+  modalStatusError = "";
+  orderDetailsController.clear();
+  dialog.innerHTML = "";
+});
 view.addEventListener("input", (e) => {
   const t = e.target;
   if (t.id === "search") { query = t.value; draw(); }
-  if (t.id === "filter") { filter = t.value; draw(); }
+  if (t.id === "filter") {
+    filter = t.value;
+    if (route() === "orders") {
+      ordersController.load({
+        branchId: selectedBranchId,
+        restaurantId: selectedRestaurantId,
+        accessibleBranches,
+        status: filter,
+        limit: ordersController.getState().limit,
+        offset: 0,
+      });
+    } else {
+      draw();
+    }
+  }
   if (t.dataset.date) { if (t.dataset.date === "from") from = t.value; else to = t.value; draw(); }
+});
+view.addEventListener("change", async (e) => {
+  if (e.target.id === "dashboard-restaurant") {
+    await loadRestaurantScope(e.target.value);
+  } else if (e.target.id === "dashboard-branch") {
+    const branchId = e.target.value;
+    if (accessibleBranches.some((branch) => branch.id === branchId)) {
+      const previousBranchId = selectedBranchId;
+      selectedBranchId = branchId;
+      if (previousBranchId && previousBranchId !== branchId) await leaveBranchRoom(previousBranchId);
+      await selectRealtimeBranch(branchId, selectedRestaurantId);
+      saveDashboardScope(dashboardUid, selectedRestaurantId, selectedBranchId);
+      orderDetailsController.clear();
+      if (dialog.open) dialog.close();
+      if (route() === "overview") {
+        await overviewController.load({
+          branchId: selectedBranchId,
+          restaurantId: selectedRestaurantId,
+          accessibleBranches,
+        });
+      } else if (route() === "orders") {
+        await ordersController.load({
+          branchId: selectedBranchId,
+          restaurantId: selectedRestaurantId,
+          accessibleBranches,
+          status: filter,
+          limit: ordersController.getState().limit,
+          offset: 0,
+        });
+      } else {
+        await render();
+      }
+    }
+  }
 });
 view.addEventListener("submit", async (e) => {
   e.preventDefault();
   done(await adminService.save("settings", { id: 1, ...Object.fromEntries(new FormData(e.target)) }), "Settings saved (demo)");
 });
-renderSidebar($("sidebar-root"));
-orderService.onChange(async () => { orders = (await orderService.list()).data; draw(); });
-render();
+function redirectToLogin() {
+  const destination = `${location.pathname}${location.search}${location.hash}`;
+  location.replace(`${ROUTES.login}?redirect=${encodeURIComponent(destination)}`);
+}
+
+async function initializeAdmin() {
+  if (!isFirebaseConfigured) {
+    redirectToLogin();
+    return;
+  }
+
+  // The API service attaches this Firebase ID token to both backend requests.
+  const identity = await waitForAuthReady();
+  const uid = identity.firebaseUser?.uid;
+  if (!uid) {
+    redirectToLogin();
+    return;
+  }
+  if (!await getIdToken()) {
+    redirectToLogin();
+    return;
+  }
+
+  const sync = await userService.sync();
+  if (!isCurrentFirebaseUser(uid)) return;
+  if (!sync.ok) {
+    if (sync.status === 401) redirectToLogin();
+    else location.replace(ROUTES.home);
+    return;
+  }
+
+  const profileResult = await userService.getMe();
+  if (!isCurrentFirebaseUser(uid)) return;
+  if (!profileResult.ok) {
+    if (profileResult.status === 401) redirectToLogin();
+    else location.replace(ROUTES.home);
+    return;
+  }
+
+  const membershipResult = await userService.getMemberships();
+  if (!isCurrentFirebaseUser(uid)) return;
+  if (!membershipResult.ok) {
+    if (membershipResult.status === 401) redirectToLogin();
+    else location.replace(ROUTES.home);
+    return;
+  }
+
+  const { profile, memberships } = readIdentityContext(profileResult, membershipResult);
+  if (!hasDashboardMembership(memberships)) {
+    const needsReview = memberships.some((membership) =>
+      membership?.status === "active" && String(membership.role).toLowerCase() === "manager" && membership.branch_id === null);
+    view.innerHTML = `<section class="card pad"><h2>Admin dashboard access unavailable</h2><p>${needsReview
+      ? "Your active restaurant-wide Manager membership has no branch assignment. It was not treated as access to every branch and needs review by an administrator."
+      : "An active restaurant-wide Admin or branch-specific Manager membership is required."}</p></section>`;
+    return;
+  }
+
+  dashboardUid = uid;
+  dashboardMemberships = memberships;
+  dashboardRestaurants = getDashboardRestaurants(memberships);
+  if (!dashboardRestaurants.length) {
+    view.innerHTML = '<section class="card pad"><h2>Admin dashboard access unavailable</h2><p>No eligible restaurant membership was returned.</p></section>';
+    return;
+  }
+  authState.set({ profile, memberships });
+  const savedScope = readDashboardScope(uid);
+  const initialRestaurantId = dashboardRestaurants.some((r) => r.id === savedScope?.restaurantId)
+    ? savedScope.restaurantId
+    : dashboardRestaurants[0].id;
+  const scopeLoaded = await loadRestaurantScope(initialRestaurantId, savedScope?.branchId ?? "");
+  if (!scopeLoaded || !isCurrentFirebaseUser(uid)) return;
+  renderSidebar($("sidebar-root"));
+  if (route() !== "overview" && route() !== "orders") {
+    orderService.onChange(async () => { orders = (await orderService.list()).data; draw(); });
+  }
+}
+
+initializeAdmin().catch((error) => {
+  console.error("Admin authentication could not be completed.", error);
+  location.replace(ROUTES.home);
+});

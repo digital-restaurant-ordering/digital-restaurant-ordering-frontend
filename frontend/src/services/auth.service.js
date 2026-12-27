@@ -5,17 +5,33 @@ import {
   createUserWithEmailAndPassword, updateProfile, sendPasswordResetEmail,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { firebaseConfig, isFirebaseConfigured } from "../config/firebase-config.js";
-import { authState } from "../state/auth.state.js";
+import { authState, setFirebaseUser } from "../state/auth.state.js";
 
 const app = isFirebaseConfigured ? initializeApp(firebaseConfig) : null;
 const auth = app ? getAuth(app) : null;
+let authListenerStarted = false;
 
 export { isFirebaseConfigured };
 
 export function initAuthListener() {
+  if (authListenerStarted) return;
+  authListenerStarted = true;
   if (!auth) { authState.set({ ready: true }); return; }
   onAuthStateChanged(auth, (firebaseUser) => {
-    authState.set({ firebaseUser, profile: firebaseUser ? authState.get().profile : null, ready: true });
+    setFirebaseUser(firebaseUser);
+  });
+}
+
+export function waitForAuthReady() {
+  if (authState.get().ready) return Promise.resolve(authState.get());
+  initAuthListener();
+  if (authState.get().ready) return Promise.resolve(authState.get());
+  return new Promise((resolve) => {
+    const unsubscribe = authState.subscribe((state) => {
+      if (!state.ready) return;
+      unsubscribe();
+      resolve(state);
+    });
   });
 }
 
@@ -25,17 +41,20 @@ export async function getIdToken() {
 }
 
 export async function loginWithEmail(email, password, remember) {
+  requireAuth();
   await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
   const { user } = await signInWithEmailAndPassword(auth, email.trim(), password);
   return user;
 }
 
 export async function loginWithGoogle() {
+  requireAuth();
   const { user } = await signInWithPopup(auth, new GoogleAuthProvider());
   return user;
 }
 
 export async function registerWithEmail(fullName, email, password) {
+  requireAuth();
   await setPersistence(auth, browserLocalPersistence);
   const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
   await updateProfile(user, { displayName: fullName.trim() });
@@ -43,12 +62,17 @@ export async function registerWithEmail(fullName, email, password) {
 }
 
 export async function requestPasswordReset(email) {
+  requireAuth();
   await sendPasswordResetEmail(auth, email.trim());
+}
+
+function requireAuth() {
+  if (!auth) throw new Error("Firebase isn't configured. Add the public Firebase Web App settings first.");
 }
 
 export async function logout() {
   if (auth) await signOut(auth);
-  authState.set({ firebaseUser: null, profile: null });
+  setFirebaseUser(null);
 }
 
 const ERROR_MESSAGES = {

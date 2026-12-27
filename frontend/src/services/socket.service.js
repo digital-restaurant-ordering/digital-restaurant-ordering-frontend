@@ -1,39 +1,97 @@
-// Socket.IO client wrapper. README: don't invent production event names, so this has none.
-// Agree on event names, payloads and room rules with the Backend Developer, then call onSocket("<event>", handler).
 import { APP_CONFIG } from "../config/app-config.js";
 
-const CLIENT_URL = "https://cdn.socket.io/4.7.5/socket.io.esm.min.js";
-// TODO(backend): confirm the Socket.IO server URL. Assumed to share the API's origin.
 const SOCKET_URL = new URL(APP_CONFIG.apiBaseUrl).origin;
+const CLIENT_SCRIPT = new URL("/socket.io/socket.io.js", SOCKET_URL).href;
 let socket = null;
-const listeners = new Map(); // `${event}` -> Set(handler), so one handler is never subscribed twice
+let clientReady = null;
+const listeners = new Map();
+const joinedBranches = new Map();
 
-/** Connect once the user is signed in. Pass the Firebase ID token for server-side verification. */
+function loadClient() {
+  if (typeof window.io === "function") return Promise.resolve(window.io);
+  if (clientReady) return clientReady;
+  clientReady = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = CLIENT_SCRIPT;
+    script.async = true;
+    script.onload = () => typeof window.io === "function"
+      ? resolve(window.io)
+      : reject(new Error("Socket.IO client unavailable."));
+    script.onerror = () => reject(new Error("Socket.IO client unavailable."));
+    document.head.append(script);
+  }).catch((error) => {
+    clientReady = null;
+    throw error;
+  });
+  return clientReady;
+}
+
+/** Connect using the Socket.IO client served by the configured API origin. */
 export async function connectSocket(getToken) {
   if (socket) return socket;
   try {
-    const { io } = await import(CLIENT_URL);
-    socket = io(SOCKET_URL, { autoConnect: false, reconnection: true, reconnectionDelayMax: 10000, auth: async (cb) => cb({ token: await getToken?.() }) });
-    listeners.forEach((set, event) => set.forEach((fn) => socket.on(event, fn)));
-    socket.on("connect_error", (error) => console.warn("Socket connection failed:", error.message));
+    const io = await loadClient();
+    if (socket) return socket;
+    socket = io(SOCKET_URL, {
+      autoConnect: false,
+      reconnection: true,
+      reconnectionDelayMax: 10000,
+      auth: async (callback) => {
+        try { callback({ token: await getToken?.() }); }
+        catch { callback({ token: null }); }
+      },
+    });
+    listeners.forEach((set, event) => set.forEach((handler) => socket.on(event, handler)));
+    socket.on("connect_error", () => console.warn("Realtime connection unavailable."));
+    socket.on("connect", () => {
+      joinedBranches.forEach((restaurantId, branchId) => {
+        emitWithAck("branch:join", { branchId, restaurantId });
+      });
+    });
     socket.connect();
     return socket;
-  } catch (error) {
-    console.warn("Socket.IO client could not load:", error.message);
+  } catch {
+    console.warn("Realtime client unavailable.");
     return null;
   }
 }
 
-/** Subscribe to an event. Returns an unsubscribe function; call it when the page is destroyed. */
 export function onSocket(event, handler) {
   const set = listeners.get(event) ?? new Set();
   if (set.has(handler)) return () => {};
-  set.add(handler); listeners.set(event, set);
+  set.add(handler);
+  listeners.set(event, set);
   socket?.on(event, handler);
-  return () => { set.delete(handler); socket?.off(event, handler); };
+  return () => {
+    set.delete(handler);
+    socket?.off(event, handler);
+    if (!set.size) listeners.delete(event);
+  };
+}
+
+function emitWithAck(event, payload) {
+  return new Promise((resolve) => {
+    if (!socket?.connected) return resolve({ success: false });
+    socket.timeout(5000).emit(event, payload, (error, result) => resolve(error ? { success: false } : result));
+  });
+}
+
+export async function joinBranchRoom(branchId, restaurantId) {
+  if (typeof branchId !== "string" || !branchId) return false;
+  // Keep the authorized selection as desired state so reconnects can rejoin it.
+  joinedBranches.set(branchId, restaurantId);
+  const result = await emitWithAck("branch:join", { branchId, restaurantId });
+  return result?.success === true;
+}
+
+export async function leaveBranchRoom(branchId) {
+  if (!branchId || !joinedBranches.has(branchId)) return;
+  joinedBranches.delete(branchId);
+  await emitWithAck("branch:leave", { branchId });
 }
 
 export function disconnectSocket() {
+  joinedBranches.clear();
   socket?.disconnect();
   socket = null;
 }

@@ -1,18 +1,17 @@
-// Firebase web app configuration is public by design. Copy these values from
-// Firebase Console > Project settings > Your apps > Web app.
-// Never put Firebase Admin or service-account credentials in frontend code.
-export const firebaseConfig = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: "",
-};
+import { ROUTES } from "./app-config.js";
 
-export const isFirebaseConfigured = [
-  firebaseConfig.apiKey,
-  firebaseConfig.authDomain,
-  firebaseConfig.projectId,
-  firebaseConfig.appId,
-].every(Boolean);
+// Firebase Web App settings are public identifiers.
+// Firebase Admin credentials must remain backend-only.
+
+export const firebaseConfig = Object.freeze({
+  ...ROUTES.firebase,
+});
+
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey &&
+  firebaseConfig.authDomain &&
+  firebaseConfig.projectId &&
+  firebaseConfig.storageBucket &&
+  firebaseConfig.messagingSenderId &&
+  firebaseConfig.appId
+);

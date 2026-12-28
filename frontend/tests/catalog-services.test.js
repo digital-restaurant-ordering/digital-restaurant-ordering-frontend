@@ -15,7 +15,7 @@ function makeCatalog(handler) {
   const calls = [];
   const client = createApiClient({
     baseUrl: "http://localhost:5000/api/v1",
-    getToken: async () => { throw new Error("Should not request token for public catalog calls"); },
+    getToken: async () => "test-firebase-token",
     fetchImpl: async (url, options) => {
       calls.push({ url, options });
       return handler(url, options);
@@ -160,10 +160,14 @@ test("listPublicBranches sends an unauthenticated request and normalizes branche
     success: true,
     branches: [{ id: "b-1", restaurant_id: "r-1", name: "Downtown", address: "1 Main St" }],
   }));
+
   const controller = new AbortController();
   const result = await catalog.listPublicBranches("r-1", { signal: controller.signal });
+
   assert.equal(result.ok, true);
-  assert.deepEqual(result.data, [{ id: "b-1", restaurantId: "r-1", name: "Downtown", address: "1 Main St" }]);
+  assert.deepEqual(result.data, [
+    { id: "b-1", restaurantId: "r-1", name: "Downtown", address: "1 Main St" },
+  ]);
   assert.equal(calls[0].url, "http://localhost:5000/api/v1/restaurants/r-1/public-branches");
   assert.equal(calls[0].options.headers.Authorization, undefined);
   assert.equal(calls[0].options.signal, controller.signal);
@@ -204,6 +208,7 @@ test("listCategories passes restaurant_id query param and returns normalized cat
   const result = await catalog.listCategories("r-1");
   assert.equal(result.ok, true);
   assert.equal(calls[0].url, "http://localhost:5000/api/v1/categories?restaurant_id=r-1");
+  assert.equal(calls[0].options.headers.Authorization, "Bearer test-firebase-token");
   assert.equal(result.data[0].name, "Drinks");
 });
 

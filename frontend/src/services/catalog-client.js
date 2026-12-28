@@ -92,13 +92,46 @@ export function createCatalogApi({ client }) {
       const rows = Array.isArray(result.data?.branches) ? result.data.branches : [];
       return { ...result, data: rows.map(normalizeBranch).filter(Boolean) };
     },
-    async listCategories(restaurantId, { signal } = {}) {
-      const params = new URLSearchParams({ restaurant_id: String(restaurantId ?? "") });
-      const result = await client.get(`/categories?${params.toString()}`, { auth: false, signal });
+
+    async listCategories(restaurantId, { branchId, signal } = {}) {
+      const params = new URLSearchParams({
+        restaurant_id: String(restaurantId ?? ""),
+      });
+
+      if (branchId) {
+        params.set("branch_id", branchId);
+      }
+
+      const result = await client.get(
+        `/categories?${params.toString()}`,
+        { auth: true, signal },
+      );
+
       if (!result.ok) return result;
-      const rows = Array.isArray(result.data?.categories) ? result.data.categories : [];
+
+      const rows = Array.isArray(result.data?.categories)
+        ? result.data.categories
+        : [];
+
       return { ...result, data: rows.map(normalizeCategory).filter(Boolean) };
     },
+    
+    async createCategory({ restaurantId, name, description, sortOrder = 0 } = {}) {
+      const result = await client.post("/categories", {
+        restaurant_id: restaurantId,
+        name,
+        description: description ?? null,
+        sort_order: sortOrder,
+      }, { auth: true });
+
+      if (!result.ok) return result;
+
+      return {
+        ...result,
+        data: normalizeCategory(result.data?.category),
+      };
+    },
+
     async listMenu({ restaurantId, branchId, categoryId, signal } = {}) {
       const params = new URLSearchParams();
       if (restaurantId) params.set("restaurant_id", String(restaurantId));

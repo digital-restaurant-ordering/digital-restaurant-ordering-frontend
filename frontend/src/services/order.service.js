@@ -8,6 +8,14 @@ export function getBranchDashboardSummary(branchId, { restaurantId, signal } = {
   return api.get(`/orders/branch/${encodeURIComponent(branchId)}/summary${query ? `?${query}` : ""}`, { signal });
 }
 
+export function getRestaurantDashboardSummary(restaurantId, { signal } = {}) {
+  return api.get(
+    `/orders/restaurant/${encodeURIComponent(restaurantId)}/summary`,
+    { signal },
+  );
+}
+
+
 export function getBranchOrders(branchId, { restaurantId, status, limit = 20, offset = 0, signal } = {}) {
   const params = new URLSearchParams();
   params.set("limit", String(limit));

@@ -1,81 +1,280 @@
+
 import { renderSidebar, NAV, icon, pageHref } from "../../components/admin/sidebar.js";
 import { showToast } from "../../components/common/toast.js";
-import { orderService, getBranchDashboardSummary, getBranchOrderDetails, getBranchOrders, updateOrderStatus, orderTotal, NEXT_STATUS } from "../../services/order.service.js";
-import { createOverviewController, getDataBadgeText, renderOverviewHtml } from "./overview-controller.js";
-import { createOrderDetailsController, createOrderStatusController, createOrdersController, renderOrderDetailsHtml, renderOrdersHtml } from "./orders-controller.js";
+import {
+  orderService,
+  getBranchDashboardSummary,
+  getRestaurantDashboardSummary,
+  getBranchOrderDetails,
+  getBranchOrders,
+  updateOrderStatus,
+  orderTotal,
+  NEXT_STATUS,
+} from "../../services/order.service.js";
+import {
+  createOverviewController,
+  getDataBadgeText,
+  renderOverviewHtml,
+} from "./overview-controller.js";
+import {
+  createOrderDetailsController,
+  createOrderStatusController,
+  createOrdersController,
+  renderOrderDetailsHtml,
+  renderOrdersHtml,
+} from "./orders-controller.js";
 import { paymentService } from "../../services/payment.service.js";
+import {
+  listCategories,
+  createCategory,
+} from "../../services/category.service.js";
 import { adminService } from "../../services/admin-collections.js";
 import { statusLabel } from "../../utils/order-status.js";
 import { formatCurrency as money } from "../../utils/format-currency.js";
 import { escapeHtml as h } from "../../utils/validators.js";
 import { SECTIONS } from "./sections.js";
 import { ROUTES } from "../../config/app-config.js";
-import { isFirebaseConfigured, getIdToken, waitForAuthReady } from "../../services/auth.service.js";
+import {
+  isFirebaseConfigured,
+  getIdToken,
+  waitForAuthReady,
+} from "../../services/auth.service.js";
 import { userService } from "../../services/user.service.js";
 import { authState, isCurrentFirebaseUser } from "../../state/auth.state.js";
-import { getDashboardRestaurants, hasDashboardMembership, hasRestaurantWideAdminMembership, hasUnscopedManagerMembership, readIdentityContext } from "../../state/identity-context.js";
-import { connectSocket, disconnectSocket, joinBranchRoom, leaveBranchRoom, onSocket } from "../../services/socket.service.js";
+import {
+  getDashboardRestaurants,
+  hasDashboardMembership,
+  hasRestaurantWideAdminMembership,
+  hasUnscopedManagerMembership,
+  readIdentityContext,
+} from "../../state/identity-context.js";
+import {
+  connectSocket,
+  disconnectSocket,
+  joinBranchRoom,
+  leaveBranchRoom,
+  onSocket,
+} from "../../services/socket.service.js";
 
 const $ = (id) => document.getElementById(id);
-const view = $("view"), dialog = $("dialog");
-const STATUSES = ["placed", "accepted", "preparing", "ready", "completed", "canceled", "refunded"];
-const SUMMARY = STATUSES.slice(0, 5);
+const view = $("view");
+const dialog = $("dialog");
+
+const STATUSES = [
+  "placed",
+  "accepted",
+  "preparing",
+  "ready",
+  "completed",
+  "canceled",
+  "refunded",
+];
+
 const sum = (orders) => orders.reduce((s, o) => s + orderTotal(o), 0);
 const day = (t) => new Date(t).toLocaleDateString("en-CA");
-const card = (title, body, link = "") => `<section class="card pad"><div class="row"><h2>${title}</h2>${link}</div>${body}</section>`;
-const table = (heads, rows) => `<div class="table-wrap"><table><thead><tr>${heads.map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr class="empty"><td colspan="${heads.length}">Nothing to show.</td></tr>`}</tbody></table></div>`;
-const badge = (s) => `<span class="badge badge--${String(s).toLowerCase()}">${h(statusLabel(s))}</span>`;
-const thumb = (item) => (item?.image ? `<img class="thumb" src="${h(item.image)}" alt="">` : `<span class="thumb">${icon("restaurant")}</span>`);
-const orderRows = (list, manage) => list.map((o) => `<tr><td>#${h(o.id)}</td><td>${h(o.customer)}</td><td>${h(o.type)}</td><td>${money(orderTotal(o))}</td><td>${badge(o.status)}</td>
-  <td><div class="admin-action-row"><button type="button" class="admin-action" data-view="${h(o.id)}" aria-label="View order #${h(o.id)}" title="View" data-tooltip="View">${icon("visibility")}</button>${manage && NEXT_STATUS[o.status] ? `<button type="button" class="btn btn-outline btn-sm" data-next="${h(o.id)}">Mark ${statusLabel(NEXT_STATUS[o.status]).toLowerCase()}</button>` : ""}</div></td></tr>`);
+
+const card = (title, body, link = "") =>
+  `<section class="card pad"><div class="row"><h2>${title}</h2>${link}</div>${body}</section>`;
+
+const table = (heads, rows) =>
+  `<div class="table-wrap"><table><thead><tr>${heads.map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr class="empty"><td colspan="${heads.length}">Nothing to show.</td></tr>`}</tbody></table></div>`;
+
+const badge = (s) =>
+  `<span class="badge badge--${String(s).toLowerCase()}">${h(statusLabel(s))}</span>`;
+
+const thumb = (item) =>
+  item?.image
+    ? `<img class="thumb" src="${h(item.image)}" alt="">`
+    : `<span class="thumb">${icon("restaurant")}</span>`;
+
+const orderRows = (list, manage) =>
+  list.map((o) => `<tr>
+    <td>#${h(o.id)}</td>
+    <td>${h(o.customer)}</td>
+    <td>${h(o.type)}</td>
+    <td>${money(orderTotal(o))}</td>
+    <td>${badge(o.status)}</td>
+    <td>
+      <div class="admin-action-row">
+        <button type="button" class="admin-action" data-view="${h(o.id)}"
+          aria-label="View order #${h(o.id)}" title="View" data-tooltip="View">
+          ${icon("visibility")}
+        </button>
+        ${manage && NEXT_STATUS[o.status]
+      ? `<button type="button" class="btn btn-outline btn-sm" data-next="${h(o.id)}">
+              Mark ${statusLabel(NEXT_STATUS[o.status]).toLowerCase()}
+            </button>`
+      : ""}
+      </div>
+    </td>
+  </tr>`);
+
 const HEADS = ["Order", "Customer", "Type", "Total", "Status", "Action"];
-const stats = (list) => `<div class="stats">${list.map(([label, value, i]) => `<div class="card pad"><div class="row"><span class="text-muted">${label}</span>${icon(i)}</div><strong>${value}</strong></div>`).join("")}</div>`;
-const sold = (orders) => { const t = {}; orders.forEach((o) => o.items.forEach((i) => { t[i.name] ??= { qty: 0, price: i.price, value: 0 }; t[i.name].qty += i.qty; t[i.name].value += i.qty * i.price; })); return Object.entries(t).sort((a, b) => b[1].qty - a[1].qty); };
+
+const stats = (list) =>
+  `<div class="stats">${list.map(([label, value, i]) => `
+    <div class="card pad">
+      <div class="row"><span class="text-muted">${label}</span>${icon(i)}</div>
+      <strong>${value}</strong>
+    </div>
+  `).join("")}</div>`;
+
+const sold = (orders) => {
+  const t = {};
+
+  orders.forEach((o) =>
+    o.items.forEach((i) => {
+      t[i.name] ??= { qty: 0, price: i.price, value: 0 };
+      t[i.name].qty += i.qty;
+      t[i.name].value += i.qty * i.price;
+    }),
+  );
+
+  return Object.entries(t).sort((a, b) => b[1].qty - a[1].qty);
+};
+
 function chart(orders) {
-  const days = [6, 5, 4, 3, 2, 1, 0].map((n) => Date.now() - n * 864e5);
-  const values = days.map((d) => sum(orders.filter((o) => day(o.createdAt) === day(d))));
-  return `<div class="chart">${days.map((d, i) => `<div><small>$${Math.round(values[i])}</small><i style="height:${(values[i] / Math.max(...values, 1)) * 130}px"></i><span>${new Date(d).toLocaleDateString("en", { weekday: "short" })}</span></div>`).join("")}</div>`;
+  const days = [6, 5, 4, 3, 2, 1, 0].map(
+    (n) => Date.now() - n * 864e5,
+  );
+
+  const values = days.map((d) =>
+    sum(orders.filter((o) => day(o.createdAt) === day(d))),
+  );
+
+  return `<div class="chart">${days.map((d, i) => `
+    <div>
+      <small>$${Math.round(values[i])}</small>
+      <i style="height:${(values[i] / Math.max(...values, 1)) * 130}px"></i>
+      <span>${new Date(d).toLocaleDateString("en", { weekday: "short" })}</span>
+    </div>
+  `).join("")}</div>`;
 }
 
-let orders = [], rows = [], query = "", filter = "", from = day(Date.now() - 6 * 864e5), to = day(Date.now()), lastRoute;
-let dashboardRestaurants = [], accessibleBranches = [], selectedRestaurantId = "", selectedBranchId = "", dashboardUid = "", scopeRequestSequence = 0;
+let orders = [];
+let rows = [];
+let query = "";
+let filter = "";
+let from = day(Date.now() - 6 * 864e5);
+let to = day(Date.now());
+let lastRoute;
+
+let dashboardRestaurants = [];
+let accessibleBranches = [];
 let dashboardMemberships = [];
+
+let selectedRestaurantId = "";
+let selectedBranchId = "";
+let dashboardUid = "";
+let scopeRequestSequence = 0;
+
+// Admin overview can show all branches or one selected branch.
+// Managers are always restricted to their assigned branches.
+let overviewScope = "restaurant";
+
 let statusSocketUnsubscribe = null;
 let lastRealtimeStatus = "";
+
 const SCOPE_STORAGE_KEY = "delish.admin.scope";
+
 function saveDashboardScope(uid, restaurantId, branchId) {
   try {
-    sessionStorage.setItem(SCOPE_STORAGE_KEY, JSON.stringify({ uid, restaurantId, branchId }));
-  } catch { /* ignore storage errors */ }
+    sessionStorage.setItem(
+      SCOPE_STORAGE_KEY,
+      JSON.stringify({ uid, restaurantId, branchId }),
+    );
+  } catch {
+    // Ignore storage errors.
+  }
 }
+
 function readDashboardScope(uid) {
   try {
     const raw = sessionStorage.getItem(SCOPE_STORAGE_KEY);
     if (!raw) return null;
+
     const parsed = JSON.parse(raw);
     return parsed?.uid === uid ? parsed : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
+
+const route = () => document.body.dataset.view;
+
 const overviewController = createOverviewController({
   fetchSummary: getBranchDashboardSummary,
+  fetchRestaurantSummary: getRestaurantDashboardSummary,
+
   onStateChange: () => {
     updateDataBadge();
-    if (route() === "overview") {
-      const body = $("body");
-      if (body) {
-        const branchName = accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
-        body.innerHTML = renderOverviewHtml(overviewController.getState(), { branchName });
-      }
-    }
+
+    if (route() !== "overview") return;
+
+    const body = $("body");
+    if (!body) return;
+
+    const branchName =
+      accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+
+    const restaurantName =
+      dashboardRestaurants.find((r) => r.id === selectedRestaurantId)?.name ?? "";
+
+    body.innerHTML = renderOverviewHtml(
+      overviewController.getState(),
+      { branchName, restaurantName },
+    );
   },
+
   onUnauthenticated: () => redirectToLogin(),
 });
+
 let modalStatusError = "";
+
+async function renderCategoriesView() {
+
+  if (!selectedRestaurantId) {
+    return card(
+      "Categories",
+      '<p class="text-muted">No restaurant selected.</p>',
+    );
+  }
+
+  const result = await listCategories(selectedRestaurantId, {
+    branchId: selectedBranchId,
+  });
+
+  if (!result.ok) {
+    return card(
+      "Categories",
+      '<p class="note">Could not load categories from the backend.</p>',
+    );
+  }
+
+  const categories = result.data;
+
+  const categoryRows = categories.map((category) => `
+    <tr>
+      <td>${h(category.name)}</td>
+      <td>${h(category.description || "—")}</td>
+    </tr>
+  `);
+
+  return card(
+    "Restaurant categories",
+    table(["Name", "Description"], categoryRows),
+  );
+}
+
 function renderOrdersView() {
   if (route() !== "orders") return;
+
   const body = $("body");
+
   if (body) {
-    const branchName = accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+    const branchName =
+      accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+
     body.innerHTML = renderOrdersHtml(ordersController.getState(), {
       branchName,
       memberships: dashboardMemberships,
@@ -84,6 +283,7 @@ function renderOrdersView() {
     });
   }
 }
+
 function renderOrderDetailsDialog() {
   if (dialog.open && route() === "orders") {
     dialog.innerHTML = renderOrderDetailsHtml(orderDetailsController.getState(), {
@@ -94,44 +294,66 @@ function renderOrderDetailsDialog() {
     });
   }
 }
+
 const ordersController = createOrdersController({
   fetchOrders: getBranchOrders,
+
   onStateChange: () => {
     updateDataBadge();
     renderOrdersView();
   },
+
   onUnauthenticated: () => redirectToLogin(),
 });
+
 const orderDetailsController = createOrderDetailsController({
   fetchOrderDetails: getBranchOrderDetails,
   onStateChange: () => renderOrderDetailsDialog(),
   onUnauthenticated: () => redirectToLogin(),
 });
+
 const orderStatusController = createOrderStatusController({
   updateStatus: updateOrderStatus,
+
   onPendingChange: () => {
     renderOrdersView();
     renderOrderDetailsDialog();
   },
+
   onSuccess: (updatedOrder) => {
     modalStatusError = "";
     ordersController.applyOrderUpdate(updatedOrder);
     orderDetailsController.applyOrderUpdate(updatedOrder);
-    showToast(`Order #${updatedOrder.order_number || updatedOrder.id} is now ${statusLabel(updatedOrder.status).toLowerCase()}.`, "success");
+
+    showToast(
+      `Order #${updatedOrder.order_number || updatedOrder.id} is now ${statusLabel(updatedOrder.status).toLowerCase()}.`,
+      "success",
+    );
   },
+
   onError: (error) => {
     modalStatusError = error.message;
     renderOrderDetailsDialog();
     showToast(error.message, "error");
   },
+
   onUnauthenticated: () => redirectToLogin(),
 });
 
 function handleRealtimeStatus(event) {
-  if (!event || event.branch_id !== selectedBranchId || !accessibleBranches.some((branch) => branch.id === event.branch_id)) return;
+  if (
+    !event ||
+    event.branch_id !== selectedBranchId ||
+    !accessibleBranches.some((branch) => branch.id === event.branch_id)
+  ) {
+    return;
+  }
+
   const key = `${event.order_id}:${event.status}:${event.updated_at ?? ""}`;
   if (key === lastRealtimeStatus) return;
+
   lastRealtimeStatus = key;
+
   const updatedOrder = {
     id: event.order_id,
     branch_id: event.branch_id,
@@ -139,109 +361,435 @@ function handleRealtimeStatus(event) {
     status: event.status,
     updated_at: event.updated_at,
   };
+
   ordersController.applyOrderUpdate(updatedOrder);
   orderDetailsController.applyOrderUpdate(updatedOrder);
 }
 
 async function selectRealtimeBranch(branchId, restaurantId) {
-  if (!branchId || !accessibleBranches.some((branch) => branch.id === branchId)) return;
+  if (!branchId || !accessibleBranches.some((branch) => branch.id === branchId)) {
+    return;
+  }
+
   await connectSocket(getIdToken);
   await joinBranchRoom(branchId, restaurantId);
 }
 
-statusSocketUnsubscribe = onSocket("order:status_updated", handleRealtimeStatus);
-window.addEventListener("pagehide", () => {
-  statusSocketUnsubscribe?.();
-  disconnectSocket();
-}, { once: true });
+statusSocketUnsubscribe = onSocket(
+  "order:status_updated",
+  handleRealtimeStatus,
+);
+
+window.addEventListener(
+  "pagehide",
+  () => {
+    statusSocketUnsubscribe?.();
+    disconnectSocket();
+  },
+  { once: true },
+);
+
 function updateDataBadge() {
   const badgeEl = document.querySelector(".topbar .badge");
-  if (badgeEl) {
-    const activeState = route() === "orders" ? ordersController.getState() : overviewController.getState();
-    badgeEl.textContent = getDataBadgeText(route(), activeState);
+
+  if (!badgeEl) return;
+
+  const currentRoute = route();
+
+  if (currentRoute === "restaurants") {
+    badgeEl.textContent = "Live access";
+    return;
   }
+
+  const activeState =
+    currentRoute === "orders"
+      ? ordersController.getState()
+      : overviewController.getState();
+
+  badgeEl.textContent = getDataBadgeText(currentRoute, activeState);
 }
-const route = () => document.body.dataset.view;
-const matches = (x) => JSON.stringify({ ...x, image: "" }).toLowerCase().includes(query.toLowerCase());
+
+const matches = (x) =>
+  JSON.stringify({ ...x, image: "" }).toLowerCase().includes(query.toLowerCase());
 
 const VIEWS = {
-  overview() {
-    const branchName = accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
-    return renderOverviewHtml(overviewController.getState(), { branchName });
+
+  categories() {
+    return renderCategoriesView();
   },
+
+  branches() {
+    return renderBranchesView();
+  },
+
+  restaurants() {
+    return renderRestaurantsView();
+  },
+
+  overview() {
+    const branchName =
+      accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+
+    const restaurantName =
+      dashboardRestaurants.find((r) => r.id === selectedRestaurantId)?.name ?? "";
+
+    return renderOverviewHtml(
+      overviewController.getState(),
+      { branchName, restaurantName },
+    );
+  },
+
   orders() {
-    const branchName = accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+    const branchName =
+      accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+
     return renderOrdersHtml(ordersController.getState(), { branchName });
   },
+
   payments: async () => {
-    const list = (await paymentService.list()).data.filter((o) => (!filter || o.paid === filter) && matches(o));
-    const rowsHtml = list.map((o) => `<tr><td class="col-order"><span class="order-id">#${h(o.id)}</span></td><td class="col-customer">${h(o.customer)}</td><td class="col-method"><span class="payment-method">${h(o.method)}</span></td><td class="col-amount">${money(o.amount)}</td><td class="col-status">${badge(o.paid)}</td></tr>`);
-    return `<section class="card table-card payments-card"><div class="table-card-head"><div><h2>Payment records</h2><p class="text-muted text-sm">${list.length} ${list.length === 1 ? "transaction" : "transactions"}</p></div></div>${table(["Order", "Customer", "Method", "Amount", "Status"], rowsHtml)}</section>`;
+    const list = (await paymentService.list()).data.filter(
+      (o) => (!filter || o.paid === filter) && matches(o),
+    );
+
+    const rowsHtml = list.map((o) => `
+      <tr>
+        <td class="col-order"><span class="order-id">#${h(o.id)}</span></td>
+        <td class="col-customer">${h(o.customer)}</td>
+        <td class="col-method"><span class="payment-method">${h(o.method)}</span></td>
+        <td class="col-amount">${money(o.amount)}</td>
+        <td class="col-status">${badge(o.paid)}</td>
+      </tr>
+    `);
+
+    return `
+      <section class="card table-card payments-card">
+        <div class="table-card-head">
+          <div>
+            <h2>Payment records</h2>
+            <p class="text-muted text-sm">
+              ${list.length} ${list.length === 1 ? "transaction" : "transactions"}
+            </p>
+          </div>
+        </div>
+        ${table(["Order", "Customer", "Method", "Amount", "Status"], rowsHtml)}
+      </section>
+    `;
   },
+
   reports() {
-    const list = orders.filter((o) => day(o.createdAt) >= from && day(o.createdAt) <= to);
-    return `<div class="filters"><label>From <input class="input" type="date" data-date="from" value="${from}"></label><label>To <input class="input" type="date" data-date="to" value="${to}"></label></div>`
-      + stats([["Orders", list.length, "receipt_long"], ["Revenue", money(sum(list)), "payments"], ["Average order", money(list.length ? sum(list) / list.length : 0), "analytics"]])
-      + card("Popular food", table(["Dish", "Sold", "Sales"], sold(list).map(([n, d]) => `<tr><td>${h(n)}</td><td>${d.qty}</td><td>${money(d.value)}</td></tr>`)));
+    const list = orders.filter(
+      (o) => day(o.createdAt) >= from && day(o.createdAt) <= to,
+    );
+
+    return `
+      <div class="filters">
+        <label>From <input class="input" type="date" data-date="from" value="${from}"></label>
+        <label>To <input class="input" type="date" data-date="to" value="${to}"></label>
+      </div>
+      ${stats([
+      ["Orders", list.length, "receipt_long"],
+      ["Revenue", money(sum(list)), "payments"],
+      ["Average order", money(list.length ? sum(list) / list.length : 0), "analytics"],
+    ])}
+      ${card(
+      "Popular food",
+      table(
+        ["Dish", "Sold", "Sales"],
+        sold(list).map(
+          ([n, d]) => `<tr><td>${h(n)}</td><td>${d.qty}</td><td>${money(d.value)}</td></tr>`,
+        ),
+      ),
+    )}
+    `;
   },
+
   async settings() {
     rows = (await adminService.list("settings")).data;
-    const fields = [["restaurantName", "Restaurant name"], ["branch", "Branch"], ["currency", "Currency"], ["contactEmail", "Contact email"]];
-    return card("Restaurant and branch", `<form id="settings">${fields.map(([k, label]) => `<label class="field">${label}<input class="input" name="${k}" value="${h(rows[0][k])}" required></label>`).join("")}<button class="btn btn-primary">Save settings</button></form>`)
-      + card("My account (real backend)", '<p class="text-muted">Loads GET /users/me for the signed-in user.</p><button type="button" class="btn btn-outline" data-account>Load account</button><pre id="account"></pre>');
+
+    const fields = [
+      ["restaurantName", "Restaurant name"],
+      ["branch", "Branch"],
+      ["currency", "Currency"],
+      ["contactEmail", "Contact email"],
+    ];
+
+    return card(
+      "Restaurant and branch",
+      `<form id="settings">
+        ${fields.map(([k, label]) => `
+          <label class="field">${label}
+            <input class="input" name="${k}" value="${h(rows[0][k])}" required>
+          </label>
+        `).join("")}
+        <button class="btn btn-primary">Save settings</button>
+      </form>`,
+    ) + card(
+      "My account (real backend)",
+      '<p class="text-muted">Loads GET /users/me for the signed-in user.</p><button type="button" class="btn btn-outline" data-account>Load account</button><pre id="account"></pre>',
+    );
   },
 };
 
+function renderBranchesView() {
+  const restaurantName =
+    dashboardRestaurants.find(
+      (restaurant) => restaurant.id === selectedRestaurantId,
+    )?.name ?? "Selected restaurant";
+
+  const rows = accessibleBranches.map((branch) => `
+    <tr>
+      <td>${h(branch.name)}</td>
+      <td>${h(restaurantName)}</td>
+      <td>${h(branch.id)}</td>
+    </tr>
+  `);
+
+  return card(
+    "Branches you can access",
+    table(
+      ["Branch", "Restaurant", "Branch ID"],
+      rows,
+      "No active branches available for this restaurant.",
+    ),
+  );
+}
+
 async function crud(name) {
   const { fields } = SECTIONS[name];
+
   rows = (await adminService.list(name)).data;
-  const low = name === "inventory" ? rows.filter((x) => Number(x.stock) <= Number(x.minimum)) : [];
-  const cell = (x, [k, , type]) => (type === "file" ? thumb(x) : type === "number" && k === "price" ? money(Number(x[k])) : h(String(x[k] ?? "")));
-  return (low.length ? `<p class="note">${icon("warning")} Low stock: ${h(low.map((x) => x.name).join(", "))}</p>` : "")
-    + card("All records", table([...fields.map((f) => f[1].split(",")[0]), "Actions"], rows.filter(matches).map((x) => {
-      if (name === "menu") {
-        return `<tr>${fields.map((f) => `<td>${cell(x, f)}</td>`).join("")}<td><div class="admin-action-row"><button type="button" class="admin-action" data-menu-view="${x.id}" aria-label="View ${h(x.name)}" title="View" data-tooltip="View">${icon("visibility")}</button><button type="button" class="admin-action" data-edit="${x.id}" aria-label="Edit ${h(x.name)}" title="Edit" data-tooltip="Edit">${icon("edit")}</button><button type="button" class="admin-action admin-action--delete" data-delete="${x.id}" aria-label="Delete ${h(x.name)}" title="Delete" data-tooltip="Delete">${icon("delete")}</button></div></td></tr>`;
-      }
-      return `<tr>${fields.map((f) => `<td>${cell(x, f)}</td>`).join("")}<td><div class="admin-action-row"><button type="button" class="admin-action" data-record-view="${x.id}" aria-label="View ${h(x.name)}" title="View" data-tooltip="View">${icon("visibility")}</button><button type="button" class="admin-action" data-edit="${x.id}" aria-label="Edit ${h(x.name)}" title="Edit" data-tooltip="Edit">${icon("edit")}</button><button type="button" class="admin-action admin-action--delete" data-delete="${x.id}" aria-label="Delete ${h(x.name)}" title="Delete" data-tooltip="Delete">${icon("delete")}</button></div></td></tr>`;
-    })));
+
+  const low =
+    name === "inventory"
+      ? rows.filter((x) => Number(x.stock) <= Number(x.minimum))
+      : [];
+
+  const cell = (x, [k, , type]) =>
+    type === "file"
+      ? thumb(x)
+      : type === "number" && k === "price"
+        ? money(Number(x[k]))
+        : h(String(x[k] ?? ""));
+
+  return (
+    (low.length
+      ? `<p class="note">${icon("warning")} Low stock: ${h(low.map((x) => x.name).join(", "))}</p>`
+      : "") +
+    card(
+      "All records",
+      table(
+        [...fields.map((f) => f[1].split(",")[0]), "Actions"],
+        rows.filter(matches).map((x) => {
+          if (name === "menu") {
+            return `<tr>
+              ${fields.map((f) => `<td>${cell(x, f)}</td>`).join("")}
+              <td>
+                <div class="admin-action-row">
+                  <button type="button" class="admin-action" data-menu-view="${x.id}"
+                    aria-label="View ${h(x.name)}" title="View" data-tooltip="View">${icon("visibility")}</button>
+                  <button type="button" class="admin-action" data-edit="${x.id}"
+                    aria-label="Edit ${h(x.name)}" title="Edit" data-tooltip="Edit">${icon("edit")}</button>
+                  <button type="button" class="admin-action admin-action--delete" data-delete="${x.id}"
+                    aria-label="Delete ${h(x.name)}" title="Delete" data-tooltip="Delete">${icon("delete")}</button>
+                </div>
+              </td>
+            </tr>`;
+          }
+
+          return `<tr>
+            ${fields.map((f) => `<td>${cell(x, f)}</td>`).join("")}
+            <td>
+              <div class="admin-action-row">
+                <button type="button" class="admin-action" data-record-view="${x.id}"
+                  aria-label="View ${h(x.name)}" title="View" data-tooltip="View">${icon("visibility")}</button>
+                <button type="button" class="admin-action" data-edit="${x.id}"
+                  aria-label="Edit ${h(x.name)}" title="Edit" data-tooltip="Edit">${icon("edit")}</button>
+                <button type="button" class="admin-action admin-action--delete" data-delete="${x.id}"
+                  aria-label="Delete ${h(x.name)}" title="Delete" data-tooltip="Delete">${icon("delete")}</button>
+              </div>
+            </td>
+          </tr>`;
+        }),
+      ),
+    )
+  );
 }
 
 async function draw() {
   const name = route();
+
   try {
     if (name === "overview") {
-      const branchName = accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
-      $("body").innerHTML = renderOverviewHtml(overviewController.getState(), { branchName });
+      const branchName =
+        accessibleBranches.find((b) => b.id === selectedBranchId)?.name ?? "";
+
+      const restaurantName =
+        dashboardRestaurants.find((r) => r.id === selectedRestaurantId)?.name ?? "";
+
+      $("body").innerHTML = renderOverviewHtml(
+        overviewController.getState(),
+        { branchName, restaurantName },
+      );
+
       return;
     }
+
     if (name === "orders") {
       renderOrdersView();
       return;
     }
-    $("body").innerHTML = SECTIONS[name] ? await crud(name) : await VIEWS[name]();
-  } catch { $("body").innerHTML = '<p class="note">Couldn’t load this section. Reload the page.</p>'; }
+
+    if (name === "restaurants") {
+      $("body").innerHTML = await VIEWS.restaurants();
+      return;
+    }
+
+    if (name === "branches") {
+      $("body").innerHTML = await VIEWS.branches();
+      return;
+    }
+
+    if (name === "categories") {
+      $("body").innerHTML = await VIEWS.categories();
+      return;
+    }
+
+    $("body").innerHTML = SECTIONS[name]
+      ? await crud(name)
+      : await VIEWS[name]();
+  } catch {
+    $("body").innerHTML =
+      '<p class="note">Couldn’t load this section. Reload the page.</p>';
+  }
 }
 
 async function render() {
   const name = route();
+
   updateDataBadge();
-  if (name !== lastRoute) { query = filter = ""; lastRoute = name; dialog.close(); }
+
+  if (name !== lastRoute) {
+    query = "";
+    filter = "";
+    lastRoute = name;
+    dialog.close();
+  }
+
   $("title").textContent = NAV.find(([id]) => id === name)[1];
-  document.querySelectorAll(".sidebar nav a").forEach((a) => a.classList.toggle("is-active", a.getAttribute("href") === pageHref(name)));
-  const options = { orders: STATUSES, payments: ["Paid", "Pending"] }[name];
-  view.innerHTML = `${hasUnscopedManagerMembership(dashboardMemberships) ? '<p class="note">An active Manager membership with no branch assignment was found for this account. It grants no branch access and needs administrator review.</p>' : ""}<div class="filters">${dashboardRestaurants.length > 1 ? `<label class="dashboard-scope-label">Restaurant<select class="input" id="dashboard-restaurant" aria-label="Restaurant">${dashboardRestaurants.map((r) => `<option value="${h(r.id)}" ${r.id === selectedRestaurantId ? "selected" : ""}>${h(r.name)}</option>`).join("")}</select></label>` : ""}
-    ${accessibleBranches.length > 1 ? `<label class="dashboard-scope-label">Branch<select class="input" id="dashboard-branch" aria-label="Branch">${accessibleBranches.map((b) => `<option value="${h(b.id)}" ${b.id === selectedBranchId ? "selected" : ""}>${h(b.name)}</option>`).join("")}</select></label>` : ""}
-    ${(name !== "orders" && (options || SECTIONS[name])) ? `<div class="admin-search-wrap">${icon("search")}<input class="input" type="search" id="search" placeholder="${name === "payments" ? "Search order ID, customer, or method…" : "Search"}" aria-label="Search"></div>` : ""}
-    ${options ? `<select class="input" id="filter" aria-label="Status"><option value="">All statuses</option>${options.map((s) => `<option value="${s}" ${filter === s ? "selected" : ""}>${statusLabel(s)}</option>`).join("")}</select>` : ""}
-    ${SECTIONS[name] ? `<button type="button" class="btn btn-primary" data-edit="new">${icon("add")}Add ${SECTIONS[name].one}</button>` : ""}</div><div id="body"><p class="text-muted">Loading…</p></div>`;
+
+  document.querySelectorAll(".sidebar nav a").forEach((a) =>
+    a.classList.toggle(
+      "is-active",
+      a.getAttribute("href") === pageHref(name),
+    ),
+  );
+
+  const options = {
+    orders: STATUSES,
+    payments: ["Paid", "Pending"],
+  }[name];
+
+  const isRestaurantAdmin = hasRestaurantWideAdminMembership(
+    dashboardMemberships,
+    selectedRestaurantId,
+  );
+
+  const showBranchSelector =
+    accessibleBranches.length > 1 ||
+    (name === "overview" && isRestaurantAdmin && accessibleBranches.length > 0);
+
+  view.innerHTML = `
+    ${hasUnscopedManagerMembership(dashboardMemberships)
+      ? '<p class="note">An active Manager membership with no branch assignment was found for this account. It grants no branch access and needs administrator review.</p>'
+      : ""
+    }
+
+    <div class="filters">
+      ${dashboardRestaurants.length > 1
+      ? `<label class="dashboard-scope-label">
+              Restaurant
+              <select class="input" id="dashboard-restaurant" aria-label="Restaurant">
+                ${dashboardRestaurants.map((r) => `
+                  <option value="${h(r.id)}" ${r.id === selectedRestaurantId ? "selected" : ""}>
+                    ${h(r.name)}
+                  </option>
+                `).join("")}
+              </select>
+            </label>`
+      : ""
+    }
+
+      ${showBranchSelector
+      ? `<label class="dashboard-scope-label">
+              Branch
+              <select class="input" id="dashboard-branch" aria-label="Branch">
+                ${name === "overview" && isRestaurantAdmin
+        ? `<option value="__all__" ${overviewScope === "restaurant" ? "selected" : ""}>All branches</option>`
+        : ""
+      }
+
+                ${accessibleBranches.map((b) => `
+                  <option
+                    value="${h(b.id)}"
+                    ${(name !== "overview" || overviewScope === "branch") &&
+          b.id === selectedBranchId
+          ? "selected"
+          : ""
+        }
+                  >
+                    ${h(b.name)}
+                  </option>
+                `).join("")}
+              </select>
+            </label>`
+      : ""
+    }
+
+      ${name !== "orders" && (options || SECTIONS[name])
+      ? `<div class="admin-search-wrap">
+              ${icon("search")}
+              <input class="input" type="search" id="search"
+                placeholder="${name === "payments" ? "Search order ID, customer, or method…" : "Search"}"
+                aria-label="Search">
+            </div>`
+      : ""
+    }
+
+      ${options
+      ? `<select class="input" id="filter" aria-label="Status">
+              <option value="">All statuses</option>
+              ${options.map((s) => `
+                <option value="${s}" ${filter === s ? "selected" : ""}>
+                  ${statusLabel(s)}
+                </option>
+              `).join("")}
+            </select>`
+      : ""
+    }
+
+      ${SECTIONS[name]
+      ? `<button type="button" class="btn btn-primary" data-edit="new">
+              ${icon("add")}Add ${SECTIONS[name].one}
+            </button>`
+      : ""
+    }
+    </div>
+
+    <div id="body"><p class="text-muted">Loading…</p></div>
+  `;
+
   if (name === "overview") {
     await overviewController.load({
+      scope: isRestaurantAdmin ? overviewScope : "branch",
       branchId: selectedBranchId,
       restaurantId: selectedRestaurantId,
       accessibleBranches,
+      isRestaurantAdmin,
     });
+
     return;
   }
+
   if (name === "orders") {
     await ordersController.load({
       branchId: selectedBranchId,
@@ -251,92 +799,263 @@ async function render() {
       limit: 20,
       offset: 0,
     });
+
     return;
   }
+
   orders = (await orderService.list()).data;
   await draw();
 }
 
 async function loadRestaurantScope(restaurantId, preferredBranchId = "") {
-  if (!dashboardRestaurants.some((restaurant) => restaurant.id === restaurantId)) return false;
+  if (!dashboardRestaurants.some((restaurant) => restaurant.id === restaurantId)) {
+    return false;
+  }
+
   const requestSequence = ++scopeRequestSequence;
   const result = await userService.getDashboardBranches(restaurantId);
+
+  accessibleBranches = result.data.branches.filter(
+    (branch) =>
+      branch &&
+      typeof branch.id === "string" &&
+      typeof branch.name === "string" &&
+      branch.restaurant_id === restaurantId,
+  );
+
   if (requestSequence !== scopeRequestSequence) return false;
   if (!isCurrentFirebaseUser(dashboardUid)) return false;
-  if (!result.ok || result.data?.success !== true || !Array.isArray(result.data?.branches)) {
+
+  if (
+    !result.ok ||
+    result.data?.success !== true ||
+    !Array.isArray(result.data?.branches)
+  ) {
     location.replace(result.status === 401 ? ROUTES.login : ROUTES.home);
     return false;
   }
+
   const previousBranchId = selectedBranchId;
-  accessibleBranches = result.data.branches.filter((branch) =>
-    branch && typeof branch.id === "string" && typeof branch.name === "string"
-      && branch.restaurant_id === restaurantId);
-  if (!accessibleBranches.length && !hasRestaurantWideAdminMembership(authState.get().memberships, restaurantId)) {
-    if (selectedBranchId) await leaveBranchRoom(selectedBranchId);
+
+  accessibleBranches = result.data.branches.filter(
+    (branch) =>
+      branch &&
+      typeof branch.id === "string" &&
+      typeof branch.name === "string" &&
+      branch.restaurant_id === restaurantId,
+  );
+
+  const isRestaurantAdmin = hasRestaurantWideAdminMembership(
+    dashboardMemberships,
+    restaurantId,
+  );
+
+  if (!accessibleBranches.length && !isRestaurantAdmin) {
+    if (selectedBranchId) {
+      await leaveBranchRoom(selectedBranchId);
+    }
+
     selectedRestaurantId = restaurantId;
     selectedBranchId = "";
-    view.innerHTML = '<section class="card pad"><h2>Branch access unavailable</h2><p>No active assigned branch was returned for this Manager membership.</p></section>';
+
+    view.innerHTML = `
+      <section class="card pad">
+        <h2>Branch access unavailable</h2>
+        <p>No active assigned branch was returned for this Manager membership.</p>
+      </section>
+    `;
+
     return false;
   }
+
   selectedRestaurantId = restaurantId;
-  selectedBranchId = accessibleBranches.some((branch) => branch.id === preferredBranchId)
-    ? preferredBranchId : (accessibleBranches[0]?.id ?? "");
-  if (previousBranchId && previousBranchId !== selectedBranchId) await leaveBranchRoom(previousBranchId);
-  saveDashboardScope(dashboardUid, selectedRestaurantId, selectedBranchId);
+
+  selectedBranchId = accessibleBranches.some(
+    (branch) => branch.id === preferredBranchId,
+  )
+    ? preferredBranchId
+    : accessibleBranches[0]?.id ?? "";
+
+  overviewScope = isRestaurantAdmin ? "restaurant" : "branch";
+
+  if (previousBranchId && previousBranchId !== selectedBranchId) {
+    await leaveBranchRoom(previousBranchId);
+  }
+
+  saveDashboardScope(
+    dashboardUid,
+    selectedRestaurantId,
+    selectedBranchId,
+  );
+
   await selectRealtimeBranch(selectedBranchId, selectedRestaurantId);
   await render();
+
   return true;
 }
 
 async function openForm(name, item) {
   if (name === "menu") return openMenuForm(item);
-  const inputs = await Promise.all(SECTIONS[name].fields.map(async ([k, label, type = "text", opts]) => {
-    const value = item[k] ?? "";
-    if (opts?.from) opts = (await adminService.list(opts.from)).data.map((x) => x.name);
-    if (type === "checks") return `<fieldset><legend>${label}</legend>${opts.map((o) => `<label class="checkbox"><input type="checkbox" name="${k}" value="${o}" ${value.includes(o) ? "checked" : ""}>${o}</label>`).join("")}</fieldset>`;
-    const control = type === "select" ? `<select class="input" name="${k}" required>${opts.map((o) => `<option ${o === value ? "selected" : ""}>${h(o)}</option>`).join("")}</select>`
-      : type === "textarea" ? `<textarea class="input" name="${k}" rows="4" required>${h(value)}</textarea>`
-        : type === "file" ? `<input class="input" type="file" name="${k}" accept="image/*">`
-          : `<input class="input" name="${k}" type="${type === "optional" ? "text" : type}" ${type === "number" ? 'min="0" step="0.01"' : ""} value="${h(String(value))}" ${type === "optional" ? "" : "required"}>`;
-    return `<label class="field">${label}${control}</label>`;
-  }));
-  dialog.innerHTML = `<form id="record"><h2>${item.id ? "Edit" : "Add"} ${SECTIONS[name].one}</h2>${inputs.join("")}<div class="row"><button type="button" class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`;
+
+  const { fields } = SECTIONS[name];
+
+  const inputs = await Promise.all(
+    fields.map(async ([k, label, type = "text", opts]) => {
+      const value = item[k] ?? "";
+
+      if (opts?.from) {
+        opts = (await adminService.list(opts.from)).data.map((x) => x.name);
+      }
+
+      if (type === "checks") {
+        return `<fieldset>
+          <legend>${label}</legend>
+          ${opts.map((o) => `
+            <label class="checkbox">
+              <input type="checkbox" name="${k}" value="${o}" ${value.includes(o) ? "checked" : ""}>
+              ${o}
+            </label>
+          `).join("")}
+        </fieldset>`;
+      }
+
+      const control =
+        type === "select"
+          ? `<select class="input" name="${k}" required>
+              ${opts.map((o) => `<option ${o === value ? "selected" : ""}>${h(o)}</option>`).join("")}
+            </select>`
+          : type === "textarea"
+            ? `<textarea class="input" name="${k}" rows="4" required>${h(value)}</textarea>`
+            : type === "file"
+              ? `<input class="input" type="file" name="${k}" accept="image/*">`
+              : `<input class="input" name="${k}" type="${type === "optional" ? "text" : type}"
+                  ${type === "number" ? 'min="0" step="0.01"' : ""}
+                  value="${h(String(value))}"
+                  ${type === "optional" ? "" : "required"}>`;
+
+      return `<label class="field">${label}${control}</label>`;
+    }),
+  );
+
+  dialog.innerHTML = `
+    <form id="record">
+      <h2>${item.id ? "Edit" : "Add"} ${SECTIONS[name].one}</h2>
+      ${inputs.join("")}
+      <div class="row">
+        <button type="button" class="btn btn-outline" data-close>Cancel</button>
+        <button class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  `;
+
   dialog.showModal();
+
   $("record").onsubmit = async (e) => {
     e.preventDefault();
-    const form = new FormData(e.target), next = { ...item };
+
+    const form = new FormData(e.target);
+    const next = { ...item };
+
     for (const [k, , type] of SECTIONS[name].fields) {
-      if (type === "checks") next[k] = form.getAll(k);
-      else if (type !== "file") next[k] = String(form.get(k)).trim();
-      else if (form.get(k).size) {
+      if (type === "checks") {
+        next[k] = form.getAll(k);
+      } else if (type !== "file") {
+        next[k] = String(form.get(k)).trim();
+      } else if (form.get(k).size) {
         try {
           const bitmap = await createImageBitmap(form.get(k));
-          const canvas = Object.assign(document.createElement("canvas"), { width: 240, height: 240 });
+          const canvas = Object.assign(
+            document.createElement("canvas"),
+            { width: 240, height: 240 },
+          );
+
           const side = Math.min(bitmap.width, bitmap.height);
-          canvas.getContext("2d").drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 240, 240);
+
+          canvas.getContext("2d").drawImage(
+            bitmap,
+            (bitmap.width - side) / 2,
+            (bitmap.height - side) / 2,
+            side,
+            side,
+            0,
+            0,
+            240,
+            240,
+          );
+
           next[k] = canvas.toDataURL("image/jpeg", 0.8);
-        } catch { return showToast("That file isn't a readable image.", "error"); }
+        } catch {
+          return showToast("That file isn't a readable image.", "error");
+        }
       }
     }
+
+    if (name === "categories") {
+      const result = await createCategory({
+        restaurantId: selectedRestaurantId,
+        name: next.name,
+        description: next.description || null,
+        sortOrder: 0,
+      });
+
+      if (!result.ok) {
+        showToast(result.error.message, "error");
+        return;
+      }
+
+      showToast("Category created successfully.", "success");
+      dialog.close();
+      await draw();
+      return;
+    }
+
     done(await adminService.save(name, next), "Saved (demo)");
   };
 }
+
 function done(result, message) {
-  showToast(result.ok ? message : result.error.message, result.ok ? "success" : "error");
-  if (result.ok) { dialog.close(); draw(); }
+  showToast(
+    result.ok ? message : result.error.message,
+    result.ok ? "success" : "error",
+  );
+
+  if (result.ok) {
+    dialog.close();
+    draw();
+  }
 }
 
 function openMenuView(item) {
-  dialog.innerHTML = `<h2>${h(item.name)}</h2>${item.image ? `<img class="menu-form-preview" src="${h(item.image)}" alt="${h(item.name)}">` : ""}
-    <div class="menu-view-details"><p><span class="text-muted">Category</span><b>${h(item.category)}</b></p><p><span class="text-muted">Price</span><b>${money(Number(item.price))}</b></p><p><span class="text-muted">Available</span><b>${h(item.available)}</b></p></div>
-    <button type="button" class="btn btn-outline" data-close>Close</button>`;
+  dialog.innerHTML = `
+    <h2>${h(item.name)}</h2>
+    ${item.image ? `<img class="menu-form-preview" src="${h(item.image)}" alt="${h(item.name)}">` : ""}
+    <div class="menu-view-details">
+      <p><span class="text-muted">Category</span><b>${h(item.category)}</b></p>
+      <p><span class="text-muted">Price</span><b>${money(Number(item.price))}</b></p>
+      <p><span class="text-muted">Available</span><b>${h(item.available)}</b></p>
+    </div>
+    <button type="button" class="btn btn-outline" data-close>Close</button>
+  `;
+
   dialog.showModal();
 }
 
 function openRecordView(item) {
   const fields = SECTIONS[route()].fields;
-  dialog.innerHTML = `<h2>${h(item.name)}</h2><div class="menu-view-details">${fields.map(([key, label]) => `<p><span class="text-muted">${h(label.split(",")[0])}</span><b>${h(Array.isArray(item[key]) ? item[key].join(", ") : String(item[key] ?? ""))}</b></p>`).join("")}</div>
-    <button type="button" class="btn btn-outline" data-close>Close</button>`;
+
+  dialog.innerHTML = `
+    <h2>${h(item.name)}</h2>
+    <div class="menu-view-details">
+      ${fields.map(([key, label]) => `
+        <p>
+          <span class="text-muted">${h(label.split(",")[0])}</span>
+          <b>${h(Array.isArray(item[key]) ? item[key].join(", ") : String(item[key] ?? ""))}</b>
+        </p>
+      `).join("")}
+    </div>
+    <button type="button" class="btn btn-outline" data-close>Close</button>
+  `;
+
   dialog.showModal();
 }
 
@@ -344,7 +1063,9 @@ const imageUrlValid = (url) => {
   try {
     const parsed = new URL(url);
     return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 };
 
 function preloadImage(url) {
@@ -360,11 +1081,23 @@ async function fileToDataUrl(file) {
   const bitmap = await createImageBitmap(file);
   const maxSide = 1200;
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const mime = ["image/jpeg", "image/png", "image/webp"].includes(file.type) ? file.type : "image/jpeg";
+
+  canvas.getContext("2d").drawImage(
+    bitmap,
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+
+  const mime = ["image/jpeg", "image/png", "image/webp"].includes(file.type)
+    ? file.type
+    : "image/jpeg";
+
   return canvas.toDataURL(mime, 0.86);
 }
 
@@ -372,26 +1105,97 @@ async function openMenuForm(item = {}) {
   const isExisting = Boolean(item.id);
   const existingImage = String(item.image ?? "");
   const existingUrl = /^https?:\/\//i.test(existingImage);
-  dialog.innerHTML = `<form id="record"><h2>${isExisting ? "Edit" : "Add"} food item</h2>
-    <label class="field">Name<input class="input" name="name" value="${h(String(item.name ?? ""))}" required></label>
-    <label class="field">Category<select class="input" name="category" required></select></label>
-    <label class="field">Price (USD)<input class="input" name="price" type="number" min="0" step="0.01" value="${h(String(item.price ?? ""))}" required></label>
-    <label class="field">Available<select class="input" name="available" required><option ${item.available !== "No" ? "selected" : ""}>Yes</option><option ${item.available === "No" ? "selected" : ""}>No</option></select></label>
-    <fieldset class="menu-image-field"><legend>Image</legend>
-      <div class="menu-image-tabs" role="tablist" aria-label="Image source">
-        <button type="button" role="tab" class="menu-image-tab ${existingUrl ? "" : "is-active"}" data-image-tab="upload" aria-selected="${existingUrl ? "false" : "true"}">Upload File</button>
-        <button type="button" role="tab" class="menu-image-tab ${existingUrl ? "is-active" : ""}" data-image-tab="url" aria-selected="${existingUrl ? "true" : "false"}">Image URL</button>
+
+  dialog.innerHTML = `
+    <form id="record">
+      <h2>${isExisting ? "Edit" : "Add"} food item</h2>
+
+      <label class="field">
+        Name
+        <input class="input" name="name" value="${h(String(item.name ?? ""))}" required>
+      </label>
+
+      <label class="field">
+        Category
+        <select class="input" name="category" required></select>
+      </label>
+
+      <label class="field">
+        Price (USD)
+        <input class="input" name="price" type="number" min="0" step="0.01"
+          value="${h(String(item.price ?? ""))}" required>
+      </label>
+
+      <label class="field">
+        Available
+        <select class="input" name="available" required>
+          <option ${item.available !== "No" ? "selected" : ""}>Yes</option>
+          <option ${item.available === "No" ? "selected" : ""}>No</option>
+        </select>
+      </label>
+
+      <fieldset class="menu-image-field">
+        <legend>Image</legend>
+
+        <div class="menu-image-tabs" role="tablist" aria-label="Image source">
+          <button type="button" role="tab"
+            class="menu-image-tab ${existingUrl ? "" : "is-active"}"
+            data-image-tab="upload"
+            aria-selected="${existingUrl ? "false" : "true"}">
+            Upload File
+          </button>
+
+          <button type="button" role="tab"
+            class="menu-image-tab ${existingUrl ? "is-active" : ""}"
+            data-image-tab="url"
+            aria-selected="${existingUrl ? "true" : "false"}">
+            Image URL
+          </button>
+        </div>
+
+        <div class="menu-image-panel ${existingUrl ? "" : "is-active"}" data-image-panel="upload">
+          <label class="field">
+            Select image
+            <input class="input" id="menu-image-file" type="file"
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
+          </label>
+        </div>
+
+        <div class="menu-image-panel ${existingUrl ? "is-active" : ""}" data-image-panel="url">
+          <label class="field">
+            Image URL
+            <input class="input" id="menu-image-url" type="url"
+              placeholder="https://example.com/image.jpg"
+              value="${existingUrl ? h(existingImage) : ""}">
+          </label>
+        </div>
+
+        <p class="menu-image-error" id="menu-image-error" role="alert"></p>
+
+        <div class="menu-image-preview-wrap">
+          ${existingImage
+      ? `<img class="menu-form-preview" id="menu-image-preview" src="${h(existingImage)}" alt="Food item preview">
+                 <button type="button" class="menu-preview-remove" id="menu-preview-remove"
+                   aria-label="Remove image" title="Remove image">${icon("close")}</button>`
+      : `<img class="menu-form-preview" id="menu-image-preview" alt="Food item preview" hidden>`
+    }
+        </div>
+      </fieldset>
+
+      <div class="row">
+        <button type="button" class="btn btn-outline" data-close>Cancel</button>
+        <button class="btn btn-primary">Save</button>
       </div>
-      <div class="menu-image-panel ${existingUrl ? "" : "is-active"}" data-image-panel="upload"><label class="field">Select image<input class="input" id="menu-image-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label></div>
-      <div class="menu-image-panel ${existingUrl ? "is-active" : ""}" data-image-panel="url"><label class="field">Image URL<input class="input" id="menu-image-url" type="url" placeholder="https://example.com/image.jpg" value="${existingUrl ? h(existingImage) : ""}"></label></div>
-      <p class="menu-image-error" id="menu-image-error" role="alert"></p>
-      <div class="menu-image-preview-wrap">${existingImage ? `<img class="menu-form-preview" id="menu-image-preview" src="${h(existingImage)}" alt="Food item preview"><button type="button" class="menu-preview-remove" id="menu-preview-remove" aria-label="Remove image" title="Remove image">${icon("close")}</button>` : `<img class="menu-form-preview" id="menu-image-preview" alt="Food item preview" hidden>`}</div>
-    </fieldset>
-    <div class="row"><button type="button" class="btn btn-outline" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form>`;
+    </form>
+  `;
 
   const categories = (await adminService.list("categories")).data;
   const categorySelect = dialog.querySelector('[name="category"]');
-  categorySelect.innerHTML = categories.map((category) => `<option ${category.name === item.category ? "selected" : ""}>${h(category.name)}</option>`).join("");
+
+  categorySelect.innerHTML = categories.map((category) =>
+    `<option ${category.name === item.category ? "selected" : ""}>${h(category.name)}</option>`,
+  ).join("");
+
   dialog.showModal();
 
   let mode = existingUrl ? "url" : "upload";
@@ -399,45 +1203,96 @@ async function openMenuForm(item = {}) {
   let previewImage = existingImage;
   let previewObjectUrl = "";
   let urlCheckTimer = null;
+
   const preview = $("menu-image-preview");
   const error = $("menu-image-error");
   const urlInput = $("menu-image-url");
 
-  dialog.querySelectorAll("[data-image-tab]").forEach((tab) => tab.addEventListener("click", () => {
-    mode = tab.dataset.imageTab;
-    dialog.querySelectorAll("[data-image-tab]").forEach((x) => { x.classList.toggle("is-active", x === tab); x.setAttribute("aria-selected", String(x === tab)); });
-    dialog.querySelectorAll("[data-image-panel]").forEach((panel) => panel.classList.toggle("is-active", panel.dataset.imagePanel === mode));
-  }));
+  dialog.querySelectorAll("[data-image-tab]").forEach((tab) =>
+    tab.addEventListener("click", () => {
+      mode = tab.dataset.imageTab;
+
+      dialog.querySelectorAll("[data-image-tab]").forEach((x) => {
+        x.classList.toggle("is-active", x === tab);
+        x.setAttribute("aria-selected", String(x === tab));
+      });
+
+      dialog.querySelectorAll("[data-image-panel]").forEach((panel) =>
+        panel.classList.toggle(
+          "is-active",
+          panel.dataset.imagePanel === mode,
+        ),
+      );
+    }),
+  );
 
   $("menu-image-file").addEventListener("change", (e) => {
     const file = e.target.files[0];
     if (!file) return;
+
     const allowed = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
-    if (!allowed) { e.target.value = ""; uploadedFile = null; error.textContent = "Please select a JPG, PNG, or WebP image."; return; }
+
+    if (!allowed) {
+      e.target.value = "";
+      uploadedFile = null;
+      error.textContent = "Please select a JPG, PNG, or WebP image.";
+      return;
+    }
+
     error.textContent = "";
     uploadedFile = file;
-    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+
+    if (previewObjectUrl) {
+      URL.revokeObjectURL(previewObjectUrl);
+    }
+
     previewObjectUrl = URL.createObjectURL(file);
     preview.src = previewObjectUrl;
     preview.hidden = false;
+    previewImage = previewObjectUrl;
   });
 
   const checkUrl = () => {
     clearTimeout(urlCheckTimer);
+
     const url = urlInput.value.trim();
-    if (!url) { error.textContent = ""; return; }
-    if (!imageUrlValid(url)) { error.textContent = "Enter a valid HTTP or HTTPS image URL."; preview.hidden = Boolean(existingImage); if (!existingImage) preview.removeAttribute("src"); return; }
+
+    if (!url) {
+      error.textContent = "";
+      return;
+    }
+
+    if (!imageUrlValid(url)) {
+      error.textContent = "Enter a valid HTTP or HTTPS image URL.";
+      preview.hidden = Boolean(existingImage);
+
+      if (!existingImage) {
+        preview.removeAttribute("src");
+      }
+
+      return;
+    }
+
     urlCheckTimer = setTimeout(async () => {
       const valid = await preloadImage(url);
+
       if (urlInput.value.trim() !== url) return;
-      if (valid) { error.textContent = ""; preview.src = url; preview.hidden = false; previewImage = url; }
-      else { error.textContent = "This URL could not load as an image."; preview.hidden = true; }
+
+      if (valid) {
+        error.textContent = "";
+        preview.src = url;
+        preview.hidden = false;
+        previewImage = url;
+      } else {
+        error.textContent = "This URL could not load as an image.";
+        preview.hidden = true;
+      }
     }, 350);
   };
+
   urlInput.addEventListener("input", checkUrl);
 
-  const removePreview = $("menu-preview-remove");
-  removePreview?.addEventListener("click", () => {
+  $("menu-preview-remove")?.addEventListener("click", () => {
     previewImage = "";
     uploadedFile = null;
     $("menu-image-file").value = "";
@@ -448,8 +1303,10 @@ async function openMenuForm(item = {}) {
 
   $("record").onsubmit = async (e) => {
     e.preventDefault();
+
     const next = { ...item };
     const form = new FormData(e.target);
+
     next.name = String(form.get("name")).trim();
     next.category = String(form.get("category")).trim();
     next.price = String(form.get("price")).trim();
@@ -457,19 +1314,38 @@ async function openMenuForm(item = {}) {
 
     try {
       if (mode === "upload") {
-        if (uploadedFile) next.image = await fileToDataUrl(uploadedFile);
-        else if (!previewImage) next.image = "";
-        else next.image = existingImage;
+        if (uploadedFile) {
+          next.image = await fileToDataUrl(uploadedFile);
+        } else if (!previewImage) {
+          next.image = "";
+        } else {
+          next.image = existingImage;
+        }
       } else {
         const url = urlInput.value.trim();
+
         if (url) {
-          if (!imageUrlValid(url)) { error.textContent = "Enter a valid HTTP or HTTPS image URL."; return; }
-          if (!(await preloadImage(url))) { error.textContent = "This URL could not load as an image."; return; }
+          if (!imageUrlValid(url)) {
+            error.textContent = "Enter a valid HTTP or HTTPS image URL.";
+            return;
+          }
+
+          if (!(await preloadImage(url))) {
+            error.textContent = "This URL could not load as an image.";
+            return;
+          }
+
           next.image = url;
-        } else if (!previewImage) next.image = "";
-        else next.image = existingImage;
+        } else if (!previewImage) {
+          next.image = "";
+        } else {
+          next.image = existingImage;
+        }
       }
-    } catch { return showToast("That file isn't a readable image.", "error"); }
+    } catch {
+      return showToast("That file isn't a readable image.", "error");
+    }
+
     done(await adminService.save("menu", next), "Saved (demo)");
   };
 }
@@ -477,22 +1353,52 @@ async function openMenuForm(item = {}) {
 document.querySelector("main").addEventListener("click", async (e) => {
   const d = e.target.closest("button")?.dataset;
   if (!d) return;
+
   const name = route();
-  if (d.menuView) openMenuView(rows.find((x) => x.id === Number(d.menuView)));
-  if (d.recordView) openRecordView(rows.find((x) => x.id === Number(d.recordView)));
-  if (d.edit) openForm(name, rows.find((x) => x.id === Number(d.edit)) ?? {});
+
+  if (d.menuView) {
+    openMenuView(rows.find((x) => x.id === Number(d.menuView)));
+  }
+
+  if (d.recordView) {
+    openRecordView(rows.find((x) => x.id === Number(d.recordView)));
+  }
+
+  if (d.edit) {
+    openForm(name, rows.find((x) => x.id === Number(d.edit)) ?? {});
+  }
+
   if (d.delete) {
     const item = rows.find((x) => x.id === Number(d.delete));
     const [other, field] = SECTIONS[name].usedBy ?? [];
-    if (other && (await adminService.list(other)).data.some((x) => x[field] === item.name)) return showToast(`${item.name} is still used in ${other}.`, "error");
-    dialog.innerHTML = `<h2>Delete ${h(item.name)}?</h2><p>This can't be undone.</p><div class="row"><button type="button" class="btn btn-outline" data-close>Cancel</button><button type="button" class="btn btn-primary" id="confirm">Delete</button></div>`;
+
+    if (
+      other &&
+      (await adminService.list(other)).data.some((x) => x[field] === item.name)
+    ) {
+      return showToast(`${item.name} is still used in ${other}.`, "error");
+    }
+
+    dialog.innerHTML = `
+      <h2>Delete ${h(item.name)}?</h2>
+      <p>This can't be undone.</p>
+      <div class="row">
+        <button type="button" class="btn btn-outline" data-close>Cancel</button>
+        <button type="button" class="btn btn-primary" id="confirm">Delete</button>
+      </div>
+    `;
+
     dialog.showModal();
-    $("confirm").onclick = async () => done(await adminService.remove(name, item.id), "Deleted (demo)");
+
+    $("confirm").onclick = async () =>
+      done(await adminService.remove(name, item.id), "Deleted");
   }
+
   if (d.branchOrderView) {
     modalStatusError = "";
     dialog.innerHTML = renderOrderDetailsHtml({ status: "loading", details: null });
     dialog.showModal();
+
     await orderDetailsController.load({
       branchId: selectedBranchId,
       orderId: d.branchOrderView,
@@ -501,8 +1407,10 @@ document.querySelector("main").addEventListener("click", async (e) => {
       loadedOrders: ordersController.getState().orders,
     });
   }
+
   if (d.orderTransition) {
     modalStatusError = "";
+
     await orderStatusController.transition({
       orderId: d.orderTransition,
       nextStatus: d.nextStatus,
@@ -513,11 +1421,15 @@ document.querySelector("main").addEventListener("click", async (e) => {
       memberships: dashboardMemberships,
     });
   }
+
   if (d.ordersPage) {
     const current = ordersController.getState();
-    const nextOffset = d.ordersPage === "next"
-      ? current.offset + current.limit
-      : Math.max(0, current.offset - current.limit);
+
+    const nextOffset =
+      d.ordersPage === "next"
+        ? current.offset + current.limit
+        : Math.max(0, current.offset - current.limit);
+
     await ordersController.load({
       branchId: selectedBranchId,
       restaurantId: selectedRestaurantId,
@@ -527,33 +1439,63 @@ document.querySelector("main").addEventListener("click", async (e) => {
       offset: nextOffset,
     });
   }
+
   if (d.next) {
     const result = await orderService.advance(d.next);
-    showToast(result.ok ? "Status updated (demo)" : result.error.message, result.ok ? "success" : "error");
-    orders = (await orderService.list()).data; draw();
+
+    showToast(
+      result.ok ? "Status updated (demo)" : result.error.message,
+      result.ok ? "success" : "error",
+    );
+
+    orders = (await orderService.list()).data;
+    draw();
   }
+
   if (d.view) {
     const o = orders.find((x) => x.id === d.view);
-    dialog.innerHTML = `<h2>#${h(o.id)}</h2><p>${h(o.customer)}, ${h(o.type)}</p><ul>${o.items.map((i) => `<li>${i.qty}× ${h(i.name)} ${h(i.mods)}</li>`).join("")}</ul><p>${h(o.note)}</p><p><b>Total ${money(orderTotal(o))}</b></p><button type="button" class="btn btn-outline" data-close>Close</button>`;
+
+    dialog.innerHTML = `
+      <h2>#${h(o.id)}</h2>
+      <p>${h(o.customer)}, ${h(o.type)}</p>
+      <ul>${o.items.map((i) => `<li>${i.qty}× ${h(i.name)} ${h(i.mods)}</li>`).join("")}</ul>
+      <p>${h(o.note)}</p>
+      <p><b>Total ${money(orderTotal(o))}</b></p>
+      <button type="button" class="btn btn-outline" data-close>Close</button>
+    `;
+
     dialog.showModal();
   }
+
   if ("account" in d) {
-    const out = $("account"); out.textContent = "Loading…";
+    const out = $("account");
+    out.textContent = "Loading…";
+
     try {
       const { userService } = await import("../../services/user.service.js");
       const result = await userService.getMe();
-      out.textContent = result.ok ? JSON.stringify(result.data, null, 2) : result.error.message;
-    } catch { out.textContent = "Couldn't load your account. Check the Firebase config and sign in."; }
+
+      out.textContent = result.ok
+        ? JSON.stringify(result.data, null, 2)
+        : result.error.message;
+    } catch {
+      out.textContent =
+        "Couldn't load your account. Check the Firebase config and sign in.";
+    }
   }
 });
+
 dialog.addEventListener("click", async (e) => {
   if (e.target.closest("[data-close]")) {
     dialog.close();
     return;
   }
+
   const btn = e.target.closest("[data-order-transition]");
+
   if (btn) {
     modalStatusError = "";
+
     await orderStatusController.transition({
       orderId: btn.dataset.orderTransition,
       nextStatus: btn.dataset.nextStatus,
@@ -565,16 +1507,24 @@ dialog.addEventListener("click", async (e) => {
     });
   }
 });
+
 dialog.addEventListener("close", () => {
   modalStatusError = "";
   orderDetailsController.clear();
   dialog.innerHTML = "";
 });
+
 view.addEventListener("input", (e) => {
   const t = e.target;
-  if (t.id === "search") { query = t.value; draw(); }
+
+  if (t.id === "search") {
+    query = t.value;
+    draw();
+  }
+
   if (t.id === "filter") {
     filter = t.value;
+
     if (route() === "orders") {
       ordersController.load({
         branchId: selectedBranchId,
@@ -588,49 +1538,126 @@ view.addEventListener("input", (e) => {
       draw();
     }
   }
-  if (t.dataset.date) { if (t.dataset.date === "from") from = t.value; else to = t.value; draw(); }
+
+  if (t.dataset.date) {
+    if (t.dataset.date === "from") from = t.value;
+    else to = t.value;
+
+    draw();
+  }
 });
+
 view.addEventListener("change", async (e) => {
   if (e.target.id === "dashboard-restaurant") {
     await loadRestaurantScope(e.target.value);
-  } else if (e.target.id === "dashboard-branch") {
-    const branchId = e.target.value;
-    if (accessibleBranches.some((branch) => branch.id === branchId)) {
-      const previousBranchId = selectedBranchId;
-      selectedBranchId = branchId;
-      if (previousBranchId && previousBranchId !== branchId) await leaveBranchRoom(previousBranchId);
-      await selectRealtimeBranch(branchId, selectedRestaurantId);
-      saveDashboardScope(dashboardUid, selectedRestaurantId, selectedBranchId);
-      orderDetailsController.clear();
-      if (dialog.open) dialog.close();
-      if (route() === "overview") {
-        await overviewController.load({
-          branchId: selectedBranchId,
-          restaurantId: selectedRestaurantId,
-          accessibleBranches,
-        });
-      } else if (route() === "orders") {
-        await ordersController.load({
-          branchId: selectedBranchId,
-          restaurantId: selectedRestaurantId,
-          accessibleBranches,
-          status: filter,
-          limit: ordersController.getState().limit,
-          offset: 0,
-        });
-      } else {
-        await render();
-      }
-    }
+    return;
   }
+
+  if (e.target.id !== "dashboard-branch") return;
+
+  const branchId = e.target.value;
+
+  // Restaurant-wide Admin overview.
+  if (branchId === "__all__") {
+    const isRestaurantAdmin = hasRestaurantWideAdminMembership(
+      dashboardMemberships,
+      selectedRestaurantId,
+    );
+
+    if (!isRestaurantAdmin || route() !== "overview") return;
+
+    overviewScope = "restaurant";
+
+    // The selected branch is retained for branch-specific pages,
+    // but the realtime room is not needed for the aggregate overview.
+    if (selectedBranchId) {
+      await leaveBranchRoom(selectedBranchId);
+    }
+
+    await overviewController.load({
+      scope: "restaurant",
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      isRestaurantAdmin: true,
+    });
+
+    return;
+  }
+
+  // A specific branch was selected.
+  if (!accessibleBranches.some((branch) => branch.id === branchId)) {
+    return;
+  }
+
+  const previousBranchId = selectedBranchId;
+
+  selectedBranchId = branchId;
+  overviewScope = "branch";
+
+  if (previousBranchId && previousBranchId !== branchId) {
+    await leaveBranchRoom(previousBranchId);
+  }
+
+  await selectRealtimeBranch(branchId, selectedRestaurantId);
+
+  saveDashboardScope(
+    dashboardUid,
+    selectedRestaurantId,
+    selectedBranchId,
+  );
+
+  orderDetailsController.clear();
+
+  if (dialog.open) {
+    dialog.close();
+  }
+
+  if (route() === "overview") {
+    await overviewController.load({
+      scope: "branch",
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+    });
+
+    return;
+  }
+
+  if (route() === "orders") {
+    await ordersController.load({
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      status: filter,
+      limit: ordersController.getState().limit,
+      offset: 0,
+    });
+
+    return;
+  }
+
+  await render();
 });
+
 view.addEventListener("submit", async (e) => {
   e.preventDefault();
-  done(await adminService.save("settings", { id: 1, ...Object.fromEntries(new FormData(e.target)) }), "Settings saved (demo)");
+
+  done(
+    await adminService.save(
+      "settings",
+      { id: 1, ...Object.fromEntries(new FormData(e.target)) },
+    ),
+    "Settings saved (demo)",
+  );
 });
+
 function redirectToLogin() {
-  const destination = `${location.pathname}${location.search}${location.hash}`;
-  location.replace(`${ROUTES.login}?redirect=${encodeURIComponent(destination)}`);
+  const destination =
+    `${location.pathname}${location.search}${location.hash}`;
+
+  location.replace(
+    `${ROUTES.login}?redirect=${encodeURIComponent(destination)}`,
+  );
 }
 
 async function initializeAdmin() {
@@ -639,20 +1666,23 @@ async function initializeAdmin() {
     return;
   }
 
-  // The API service attaches this Firebase ID token to both backend requests.
   const identity = await waitForAuthReady();
   const uid = identity.firebaseUser?.uid;
+
   if (!uid) {
     redirectToLogin();
     return;
   }
+
   if (!await getIdToken()) {
     redirectToLogin();
     return;
   }
 
   const sync = await userService.sync();
+
   if (!isCurrentFirebaseUser(uid)) return;
+
   if (!sync.ok) {
     if (sync.status === 401) redirectToLogin();
     else location.replace(ROUTES.home);
@@ -660,7 +1690,9 @@ async function initializeAdmin() {
   }
 
   const profileResult = await userService.getMe();
+
   if (!isCurrentFirebaseUser(uid)) return;
+
   if (!profileResult.ok) {
     if (profileResult.status === 401) redirectToLogin();
     else location.replace(ROUTES.home);
@@ -668,40 +1700,87 @@ async function initializeAdmin() {
   }
 
   const membershipResult = await userService.getMemberships();
+
   if (!isCurrentFirebaseUser(uid)) return;
+
   if (!membershipResult.ok) {
     if (membershipResult.status === 401) redirectToLogin();
     else location.replace(ROUTES.home);
     return;
   }
 
-  const { profile, memberships } = readIdentityContext(profileResult, membershipResult);
+  const { profile, memberships } = readIdentityContext(
+    profileResult,
+    membershipResult,
+  );
+
   if (!hasDashboardMembership(memberships)) {
-    const needsReview = memberships.some((membership) =>
-      membership?.status === "active" && String(membership.role).toLowerCase() === "manager" && membership.branch_id === null);
-    view.innerHTML = `<section class="card pad"><h2>Admin dashboard access unavailable</h2><p>${needsReview
-      ? "Your active restaurant-wide Manager membership has no branch assignment. It was not treated as access to every branch and needs review by an administrator."
-      : "An active restaurant-wide Admin or branch-specific Manager membership is required."}</p></section>`;
+    const needsReview = memberships.some(
+      (membership) =>
+        membership?.status === "active" &&
+        String(membership.role).toLowerCase() === "manager" &&
+        membership.branch_id === null,
+    );
+
+    view.innerHTML = `
+      <section class="card pad">
+        <h2>Admin dashboard access unavailable</h2>
+        <p>
+          ${needsReview
+        ? "Your active restaurant-wide Manager membership has no branch assignment. It was not treated as access to every branch and needs review by an administrator."
+        : "An active restaurant-wide Admin or branch-specific Manager membership is required."
+      }
+        </p>
+      </section>
+    `;
+
     return;
   }
 
   dashboardUid = uid;
   dashboardMemberships = memberships;
   dashboardRestaurants = getDashboardRestaurants(memberships);
+
   if (!dashboardRestaurants.length) {
-    view.innerHTML = '<section class="card pad"><h2>Admin dashboard access unavailable</h2><p>No eligible restaurant membership was returned.</p></section>';
+    view.innerHTML = `
+      <section class="card pad">
+        <h2>Admin dashboard access unavailable</h2>
+        <p>No eligible restaurant membership was returned.</p>
+      </section>
+    `;
+
     return;
   }
+
   authState.set({ profile, memberships });
+
   const savedScope = readDashboardScope(uid);
-  const initialRestaurantId = dashboardRestaurants.some((r) => r.id === savedScope?.restaurantId)
+
+  const initialRestaurantId = dashboardRestaurants.some(
+    (restaurant) => restaurant.id === savedScope?.restaurantId,
+  )
     ? savedScope.restaurantId
-    : dashboardRestaurants[0].id;
-  const scopeLoaded = await loadRestaurantScope(initialRestaurantId, savedScope?.branchId ?? "");
+    : dashboardRestaurants.find((restaurant) =>
+      hasRestaurantWideAdminMembership(
+        dashboardMemberships,
+        restaurant.id,
+      ),
+    )?.id ?? dashboardRestaurants[0].id;
+
+  const scopeLoaded = await loadRestaurantScope(
+    initialRestaurantId,
+    savedScope?.branchId ?? "",
+  );
+
   if (!scopeLoaded || !isCurrentFirebaseUser(uid)) return;
+
   renderSidebar($("sidebar-root"));
+
   if (route() !== "overview" && route() !== "orders") {
-    orderService.onChange(async () => { orders = (await orderService.list()).data; draw(); });
+    orderService.onChange(async () => {
+      orders = (await orderService.list()).data;
+      draw();
+    });
   }
 }
 

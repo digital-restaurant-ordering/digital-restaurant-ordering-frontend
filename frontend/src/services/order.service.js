@@ -39,3 +39,7 @@ export function updateOrderStatus(orderId, { status, note = null, signal } = {})
   const body = note === null || note === undefined ? { status } : { status, note };
   return api.patch(`/orders/${encodeURIComponent(orderId)}/status`, body, { signal });
 }
+
+export function createOrder(payload, { signal } = {}) {
+  return api.post("/orders", payload, { signal });
+}

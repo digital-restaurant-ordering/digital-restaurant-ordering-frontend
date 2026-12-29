@@ -8,12 +8,19 @@ const authRoutes = new Map([
 
 let navigationId = 0;
 
+function normalizeAuthPath(pathname) {
+  const lastSegment = pathname.split("/").pop();
+  return lastSegment.endsWith(".html")
+    ? lastSegment
+    : `${lastSegment}.html`;
+}
+
 function routeFor(url) {
-  return authRoutes.get(url.pathname.split("/").pop());
+  return authRoutes.get(normalizeAuthPath(url.pathname));
 }
 
 function isAuthUrl(url) {
-  return url.origin === location.origin && authRoutes.has(url.pathname.split("/").pop());
+  return url.origin === location.origin && Boolean(routeFor(url));
 }
 
 async function loadAuthPage(url, { updateHistory = true } = {}) {

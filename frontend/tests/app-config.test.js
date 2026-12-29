@@ -59,12 +59,13 @@ test("logo URL resolves to the existing logo file under the static root", async 
 });
 
 test("unavailable customer destinations are omitted instead of producing undefined URLs", () => {
-  for (const route of ["profile", "orders", "checkout", "restaurants"]) {
+  for (const route of ["profile", "orders", "restaurants"]) {
     assert.equal(getRoute(route), null);
   }
+  assert.equal(getRoute("checkout"), "/src/pages/customer/checkout.html");
   assert.equal(accountLinksHtml(), "");
   const checkout = checkoutButtonHtml();
-  assert.match(checkout, /\sdisabled\s/);
+  assert.doesNotMatch(checkout, /\sdisabled\s/);
   assert.doesNotMatch(checkout, /undefined/);
 
   const card = restaurantCardHtml({

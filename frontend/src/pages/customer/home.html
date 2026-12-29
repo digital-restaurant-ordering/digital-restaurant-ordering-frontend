@@ -52,8 +52,22 @@
 
       <section class="section" aria-labelledby="popular-title">
         <div class="section-head">
-          <div><h2 id="popular-title">Popular Dishes Today</h2><p>Most ordered dishes across our partner kitchens.</p></div>
-          <a class="link text-sm" id="full-menu-link" href="#">Browse Full Menu</a>
+          <div><h2 id="popular-title">Popular Dishes Today</h2><p id="home-branch-line">Choose a restaurant and branch to view live pricing and add dishes to your cart.</p></div>
+          <div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end;">
+            <label class="menu-branch-picker" for="home-restaurant-select">
+              <span>Restaurant</span>
+              <select id="home-restaurant-select" aria-describedby="home-branch-line" disabled>
+                <option value="">Loading restaurants…</option>
+              </select>
+            </label>
+            <label class="menu-branch-picker" for="home-branch-select">
+              <span>Branch</span>
+              <select id="home-branch-select" aria-describedby="home-branch-line" disabled>
+                <option value="">Select a restaurant first</option>
+              </select>
+            </label>
+            <a class="link text-sm" id="full-menu-link" href="#">Browse Full Menu</a>
+          </div>
         </div>
         <div class="card-grid" id="popular-grid"></div>
       </section>

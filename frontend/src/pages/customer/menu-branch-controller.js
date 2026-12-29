@@ -1,6 +1,7 @@
-export function buildMenuUrl(currentHref, { restaurantId, branchId, categoryId = "", query = "" }) {
+export function buildMenuUrl(currentHref, { restaurantId = "", branchId = "", categoryId = "", query = "" }) {
   const url = new URL(currentHref, "http://localhost");
   if (restaurantId) url.searchParams.set("restaurant_id", restaurantId);
+  else url.searchParams.delete("restaurant_id");
   if (branchId) url.searchParams.set("branch_id", branchId);
   else url.searchParams.delete("branch_id");
   if (categoryId) url.searchParams.set("category_id", categoryId);
@@ -73,7 +74,9 @@ export function createMenuBranchController({ fetchBranches, fetchMenu, onStateCh
         update({ branchesStatus: "error", branches: [], branchId: null, branchError: result.error?.message || "We couldn't load branches." });
       } else {
         const branches = Array.isArray(result.data) ? result.data : [];
-        const branchId = branches.some((branch) => branch.id === requestedBranchId) ? requestedBranchId : null;
+        const branchId = requestedBranchId
+          ? (branches.some((branch) => branch.id === requestedBranchId) ? requestedBranchId : null)
+          : (branches.length === 1 ? branches[0].id : null);
         update({ branchesStatus: "ready", branches, branchId, branchError: null });
       }
       await loadMenu({ restaurantId, categoryId });

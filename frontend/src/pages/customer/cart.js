@@ -1,12 +1,11 @@
 import { getRoute, ROUTES } from "../../config/app-config.js";
 import { cartState, setQuantity, removeItem, clearCart } from "../../state/cart.state.js";
 import { authState } from "../../state/auth.state.js";
-import { fetchDishes, MOCK_BRANCH, MOCK_CURRENCY } from "../../services/mock-data.js";
-import { mediaHtml, dishCardHtml } from "../../components/customer/cards.js";
-import { bindAddToCart } from "../../components/customer/add-to-cart.js";
+import { mediaHtml } from "../../components/customer/cards.js";
 import { stepperHtml } from "../../components/customer/stepper.js";
 import { escapeHtml } from "../../utils/validators.js";
 import { formatCurrency } from "../../utils/format-currency.js";
+import { buildMenuUrl } from "./menu-branch-controller.js";
 
 export function checkoutButtonHtml() {
   const hasCheckout = Boolean(getRoute("checkout"));
@@ -19,11 +18,16 @@ export function checkoutButtonHtml() {
 
 export function initialize() {
   const $ = (id) => document.getElementById(id);
-  let suggestions = [];
   let active = true;
 
+  const menuHrefForCart = () => {
+    const { restaurantId, branchId } = cartState.get();
+    return buildMenuUrl(ROUTES.menu, { restaurantId: restaurantId || "", branchId: branchId || "" });
+  };
+
   $("stepper").innerHTML = stepperHtml(0);
-  $("continue-link").href = ROUTES.menu;
+  $("continue-link").href = menuHrefForCart();
+  $("suggest-section").hidden = true;
 
   function itemHtml(item) {
     const modifiers = item.modifiers?.length
@@ -47,29 +51,22 @@ export function initialize() {
     </li>`;
   }
 
-  function renderSuggestions() {
-    const inCart = new Set(cartState.get().items.map((item) => item.dishId));
-    const picks = suggestions
-      .filter((dish) => dish.available && !inCart.has(dish.id) && ["Desserts", "Drinks"].includes(dish.category))
-      .slice(0, 2);
-    $("suggest-section").hidden = picks.length === 0;
-    $("suggest-grid").innerHTML = picks.map((dish) => dishCardHtml(dish, MOCK_CURRENCY)).join("");
-  }
-
   function render() {
     if (!active) return;
-    const { items } = cartState.get();
+    const { items, branchId, branchName } = cartState.get();
     const root = $("cart-root");
+    const menuHref = menuHrefForCart();
+    $("continue-link").href = menuHref;
 
     if (!items.length) {
-      root.innerHTML = `<div class="card state-box"><span class="material-icons">shopping_cart</span><h3>Your cart is empty</h3><p>Add a few dishes from the menu to get started.</p><a class="btn btn-primary" href="${ROUTES.menu}">Browse Menu</a></div>`;
-      renderSuggestions();
+      root.innerHTML = `<div class="card state-box"><span class="material-icons">shopping_cart</span><h3>Your cart is empty</h3><p>Add a few dishes from the menu to get started.</p><a class="btn btn-primary" href="${escapeHtml(menuHref)}">Browse Menu</a></div>`;
       return;
     }
 
-    const currency = items[0].currency || MOCK_CURRENCY;
+    const currency = items[0].currency || "USD";
     const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const count = items.reduce((total, item) => total + item.quantity, 0);
+    const branchLabel = branchName || (branchId ? `Branch ${branchId.slice(0, 8)}` : "Selected branch");
 
     root.innerHTML = `
     <div class="cart-layout">
@@ -82,16 +79,15 @@ export function initialize() {
       </section>
       <aside class="card summary" aria-labelledby="summary-title">
         <h2 id="summary-title">Order Summary</h2>
-        <p class="text-muted text-sm">Ordering from ${escapeHtml(MOCK_BRANCH.name)}</p>
+        <p class="text-muted text-sm">Ordering from ${escapeHtml(branchLabel)}</p>
         <dl class="summary-rows">
           <div><dt>Subtotal</dt><dd>${formatCurrency(subtotal, currency)}</dd></div>
           <div><dt>Fees &amp; final total</dt><dd class="text-muted">Calculated at checkout</dd></div>
         </dl>
         ${checkoutButtonHtml()}
-        <a class="btn btn-outline btn-block" href="${ROUTES.menu}" style="margin-top:8px">Add More Dishes</a>
+        <a class="btn btn-outline btn-block" href="${escapeHtml(menuHref)}" style="margin-top:8px">Add More Dishes</a>
       </aside>
     </div>`;
-    renderSuggestions();
   }
 
   $("cart-root").addEventListener("click", (event) => {
@@ -121,23 +117,15 @@ export function initialize() {
         });
       });
     }
+    const { restaurantId, branchId } = cartState.get();
+    const target = buildMenuUrl(checkoutRoute, { restaurantId: restaurantId || "", branchId: branchId || "" });
     location.href = authState.get().firebaseUser
-      ? checkoutRoute
-      : `${ROUTES.login}?redirect=${encodeURIComponent(checkoutRoute)}`;
+      ? target
+      : `${ROUTES.login}?redirect=${encodeURIComponent(target)}`;
   }
 
-  bindAddToCart($("suggest-grid"), (id) => suggestions.find((dish) => dish.id === id));
   const unsubscribe = cartState.subscribe(render);
   render();
-  fetchDishes()
-    .then((data) => {
-      if (!active) return;
-      suggestions = data;
-      renderSuggestions();
-    })
-    .catch((error) => {
-      if (active) console.warn("Could not load optional cart suggestions.", error);
-    });
 
   return () => {
     active = false;

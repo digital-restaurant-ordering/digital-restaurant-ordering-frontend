@@ -13,6 +13,7 @@ const routes = new Map([
   [ROUTES.menu, { navPath: ROUTES.menu, load: () => import("./pages/customer/menu.js") }],
   [ROUTES.contact, { navPath: ROUTES.contact, load: () => import("./pages/customer/contact.js") }],
   [ROUTES.cart, { navPath: ROUTES.cart, load: () => import("./pages/customer/cart.js") }],
+  [ROUTES.checkout, { navPath: ROUTES.cart, load: () => import("./pages/customer/checkout.js") }],
 ]);
 
 let pageCleanup = null;
@@ -20,7 +21,16 @@ let navigationId = 0;
 let started = false;
 
 function routeFor(pathname) {
-  return routes.get(pathname.endsWith("/") ? `${pathname}index.html` : pathname);
+  const normalized = pathname.endsWith("/")
+    ? `${pathname}index.html`
+    : pathname;
+
+  const page = routes.get(normalized);
+
+  if (page) return page;
+
+  // Support extensionless customer routes.
+  return routes.get(`${normalized}.html`) || null;
 }
 
 function setScrollPosition(top) {

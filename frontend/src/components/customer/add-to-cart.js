@@ -21,10 +21,11 @@ export function bindAddToCart(container, getDish) {
       ? found.currency.trim().toUpperCase()
       : "USD";
     const dish = { ...found, branchId, price, currency };
-    let result = addToCart(dish, branchId);
+    const addOptions = { restaurantId: found.restaurantId ?? null, branchName: found.branchName ?? null };
+    let result = addToCart(dish, branchId, addOptions);
     if (result === "branch-conflict") {
       if (!confirm("Your cart has items from another branch. Start a new cart with this dish?")) return;
-      result = addToCart(dish, branchId, { replaceIfDifferentBranch: true });
+      result = addToCart(dish, branchId, { ...addOptions, replaceIfDifferentBranch: true });
     }
     if (result === "added") showToast(`${dish.name} added to your cart.`);
     if (result === "currency-conflict") showToast("Your cart uses a different currency. Check out or clear it first.", "error");

@@ -208,7 +208,7 @@ test("listCategories passes restaurant_id query param and returns normalized cat
   const result = await catalog.listCategories("r-1");
   assert.equal(result.ok, true);
   assert.equal(calls[0].url, "http://localhost:5000/api/v1/categories?restaurant_id=r-1");
-  assert.equal(calls[0].options.headers.Authorization, "Bearer test-firebase-token");
+  assert.equal(calls[0].options.headers.Authorization, undefined);
   assert.equal(result.data[0].name, "Drinks");
 });
 

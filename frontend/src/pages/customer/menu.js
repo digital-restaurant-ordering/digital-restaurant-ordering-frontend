@@ -12,10 +12,12 @@ export function initialize() {
   const $ = (id) => document.getElementById(id);
   const grid = $("menu-grid");
   const chipsRoot = $("chips");
+  const restaurantSelect = $("restaurant-select");
   const branchSelect = $("branch-select");
   const params = new URLSearchParams(location.search);
 
   let active = true;
+  let restaurants = [];
   let restaurantId = params.get("restaurant_id") || "";
   let branchId = params.get("branch_id") || "";
   let categoryId = params.get("category_id") || "";
@@ -26,6 +28,7 @@ export function initialize() {
   let bootstrapController = null;
   let cardObserver = null;
   let branchChangeId = 0;
+  let restaurantChangeId = 0;
 
   const branchCatalog = createMenuBranchController({
     fetchBranches: listPublicBranches,
@@ -57,10 +60,36 @@ export function initialize() {
       : `${restaurantName} · Select a branch for branch-specific pricing and availability.`;
   }
 
+  function renderRestaurantSelect(status = "ready") {
+    if (!restaurantSelect) return;
+    if (status === "loading") {
+      restaurantSelect.innerHTML = '<option value="">Loading restaurants…</option>';
+      restaurantSelect.disabled = true;
+      return;
+    }
+    if (status === "error") {
+      restaurantSelect.innerHTML = '<option value="">Restaurants unavailable</option>';
+      restaurantSelect.disabled = true;
+      return;
+    }
+    if (!restaurants.length) {
+      restaurantSelect.innerHTML = '<option value="">No active restaurants</option>';
+      restaurantSelect.disabled = true;
+      return;
+    }
+    restaurantSelect.innerHTML = `<option value="">Select a restaurant</option>${restaurants.map((r) =>
+      `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`).join("")}`;
+    restaurantSelect.disabled = false;
+    restaurantSelect.value = restaurantId || "";
+  }
+
   function renderBranchSelect(state = branchCatalog.getState()) {
     if (!branchSelect) return;
     let options;
-    if (state.branchesStatus === "loading" || state.branchesStatus === "idle") {
+    if (!restaurantId) {
+      options = '<option value="">Select a restaurant first</option>';
+      branchSelect.disabled = true;
+    } else if (state.branchesStatus === "loading" || state.branchesStatus === "idle") {
       options = '<option value="">Loading branches…</option>';
       branchSelect.disabled = true;
     } else if (state.branchesStatus === "error") {
@@ -75,7 +104,7 @@ export function initialize() {
       branchSelect.disabled = false;
     }
     branchSelect.innerHTML = options;
-    branchSelect.value = state.branchId || "";
+    branchSelect.value = restaurantId ? (state.branchId || "") : "";
   }
 
   function syncMenuUrl({ replace = false } = {}) {
@@ -127,52 +156,106 @@ export function initialize() {
     await branchCatalog.loadMenu({ restaurantId, categoryId });
   }
 
+  async function loadRestaurantCatalog({ requestedBranchId = "", signal } = {}) {
+    const selected = restaurants.find((r) => r.id === restaurantId) || null;
+    if (!selected) {
+      restaurantId = "";
+      branchId = "";
+      restaurantName = "";
+      categories = [];
+      dishes = [];
+      renderChips();
+      renderBranchSelect();
+      updateBranchLine();
+      grid.innerHTML = emptyHtml("Select a restaurant", "Choose an active restaurant above to view its branches and menu.");
+      return;
+    }
+
+    restaurantId = selected.id;
+    restaurantName = selected.name;
+    updateBranchLine();
+
+    const catResult = await listCategories(restaurantId, { signal });
+    if (!active || catResult.aborted || signal?.aborted) return;
+    categories = catResult.ok ? catResult.data : [];
+    if (categoryId && !categories.some((c) => c.id === categoryId)) categoryId = "";
+    renderChips();
+
+    const state = await branchCatalog.load({ restaurantId, requestedBranchId, categoryId });
+    if (!active || signal?.aborted) return;
+    if (requestedBranchId !== (state.branchId || "")) syncMenuUrl({ replace: true });
+  }
+
   async function loadInitialCatalog() {
     bootstrapController?.abort();
     bootstrapController = new AbortController();
     const { signal } = bootstrapController;
+    renderRestaurantSelect("loading");
     grid.innerHTML = skeletonHtml(6, "dish");
 
     const restResult = await listRestaurants({ signal });
     if (!active || restResult.aborted || signal.aborted) return;
 
     if (!restResult.ok) {
+      renderRestaurantSelect("error");
       grid.innerHTML = errorHtml(restResult.error?.message || "We couldn't load restaurants. Refresh the page to try again.");
       return;
     }
 
-    const restaurants = restResult.data;
+    restaurants = restResult.data;
     if (!restaurants.length) {
+      renderRestaurantSelect("ready");
       renderChips();
       grid.innerHTML = emptyHtml("No restaurants available", "Check back soon for partner kitchens.");
       return;
     }
 
-    const selected = (restaurantId && restaurants.find((r) => r.id === restaurantId)) || restaurants[0];
-    restaurantId = selected.id;
-    restaurantName = selected.name;
-    updateBranchLine();
+    const hadRequestedRestaurant = Boolean(restaurantId);
+    const matched = restaurantId ? restaurants.find((r) => r.id === restaurantId) : null;
+    if (!matched) {
+      restaurantId = "";
+      branchId = "";
+      categoryId = "";
+      renderRestaurantSelect("ready");
+      renderBranchSelect();
+      renderChips();
+      updateBranchLine();
+      if (hadRequestedRestaurant) syncMenuUrl({ replace: true });
+      grid.innerHTML = hadRequestedRestaurant
+        ? emptyHtml("Restaurant not found", "The requested restaurant is unavailable. Choose an active restaurant above.")
+        : emptyHtml("Select a restaurant", "Choose an active restaurant above to view its branches and menu.");
+      return;
+    }
 
-    const catResult = await listCategories(restaurantId, { signal });
-    if (!active || catResult.aborted || signal.aborted) return;
-    categories = catResult.ok ? catResult.data : [];
-    if (categoryId && !categories.some((c) => c.id === categoryId)) categoryId = "";
-    renderChips();
-
-    const requestedBranch = branchId;
-    const state = await branchCatalog.load({ restaurantId, requestedBranchId: requestedBranch, categoryId });
-    if (!active) return;
-    if (requestedBranch !== (state.branchId || "")) syncMenuUrl({ replace: true });
+    renderRestaurantSelect("ready");
+    await loadRestaurantCatalog({ requestedBranchId: branchId, signal });
   }
 
   chipsRoot.addEventListener("click", (event) => {
     const button = event.target.closest("[data-cat]");
-    if (!button) return;
+    if (!button || !restaurantId) return;
     const nextCategoryId = button.dataset.cat;
     if (nextCategoryId === categoryId) return;
     categoryId = nextCategoryId;
     renderChips();
     loadDishes();
+  });
+
+  restaurantSelect?.addEventListener("change", async () => {
+    const nextRestaurantId = restaurantSelect.value;
+    if (nextRestaurantId && !restaurants.some((r) => r.id === nextRestaurantId)) {
+      restaurantSelect.value = restaurantId;
+      return;
+    }
+    const changeId = ++restaurantChangeId;
+    bootstrapController?.abort();
+    bootstrapController = new AbortController();
+    restaurantId = nextRestaurantId;
+    branchId = "";
+    categoryId = "";
+    syncMenuUrl();
+    await loadRestaurantCatalog({ requestedBranchId: "", signal: bootstrapController.signal });
+    if (changeId !== restaurantChangeId || !active) return;
   });
 
   branchSelect?.addEventListener("change", async () => {
@@ -194,7 +277,12 @@ export function initialize() {
     renderGrid();
   });
 
-  bindAddToCart(grid, (id) => dishes.find((dish) => dish.id === id));
+  bindAddToCart(grid, (id) => {
+    const found = dishes.find((dish) => dish.id === id);
+    if (!found) return null;
+    const branch = branchCatalog.getState().branches.find((b) => b.id === found.branchId);
+    return { ...found, restaurantId, branchName: branch?.name ?? null };
+  });
 
   renderChips();
   renderBranchSelect();

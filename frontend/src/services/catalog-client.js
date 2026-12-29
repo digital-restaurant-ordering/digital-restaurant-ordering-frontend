@@ -98,13 +98,9 @@ export function createCatalogApi({ client }) {
         restaurant_id: String(restaurantId ?? ""),
       });
 
-      if (branchId) {
-        params.set("branch_id", branchId);
-      }
-
       const result = await client.get(
         `/categories?${params.toString()}`,
-        { auth: true, signal },
+        { auth: false, signal },
       );
 
       if (!result.ok) return result;

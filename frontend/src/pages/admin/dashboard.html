@@ -18,9 +18,9 @@
 </head>
 <body class="admin" data-view="overview">
   <aside class="sidebar" id="sidebar-root"></aside>
-  <div class="sidebar-scrim"></div>
+  <div class="sidebar-scrim" aria-hidden="true"></div>
   <main class="panel">
-    <header class="row topbar"><button type="button" class="btn btn-outline menu-toggle" id="menu-btn" aria-label="Open menu" aria-expanded="false"><span class="material-icons" aria-hidden="true">menu</span></button><h1 id="title"></h1><span class="badge">Demo data</span></header>
+    <header class="row topbar"><button type="button" class="btn btn-outline menu-toggle" id="menu-btn" aria-label="Open menu" aria-controls="sidebar-root" aria-expanded="false"><span class="material-icons" aria-hidden="true">menu</span></button><h1 id="title"></h1><span class="badge">Demo data</span></header>
     <div id="view" aria-live="polite"></div>
   </main>
   <dialog id="dialog"></dialog>

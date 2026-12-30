@@ -889,3 +889,174 @@ dialog {
   border: 1px solid rgba(234, 229, 222, 0.9);
   box-shadow: var(--shadow-lg);
 }
+
+/* Ordering flow: content-first browsing and branch validation */
+.dish-restaurant {
+  margin: 0 0 5px;
+  color: var(--color-red);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dish-card .dish-desc {
+  overflow-wrap: anywhere;
+}
+.cart-layout,
+.cart-list,
+.summary,
+.cart-info,
+.card-body {
+  min-width: 0;
+}
+.cart-item {
+  min-width: 0;
+}
+.cart-item > * {
+  min-width: 0;
+}
+.cart-info h3,
+.cart-info p {
+  overflow-wrap: anywhere;
+}
+.cart-line-total {
+  white-space: nowrap;
+}
+.cart-item .qty {
+  flex: 0 0 auto;
+}
+.cart-item .cart-thumb {
+  flex: 0 0 76px;
+}
+#menu-grid,
+#popular-grid,
+#featured-grid {
+  min-width: 0;
+}
+.customer-site main,
+.customer-site .container,
+.customer-site .section,
+.customer-site .toolbar,
+.customer-site .page-head {
+  min-width: 0;
+  max-width: 100%;
+}
+.customer-site input,
+.customer-site select,
+.customer-site textarea,
+.customer-site button {
+  max-width: 100%;
+}
+.customer-site img {
+  max-width: 100%;
+}
+.admin,
+.admin .panel,
+.admin #view,
+.admin .card,
+.admin .sidebar {
+  min-width: 0;
+}
+.admin .sidebar nav a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: background-color var(--transition), color var(--transition), transform var(--transition);
+}
+.admin .sidebar nav a:focus-visible,
+.admin .sidebar .btn:focus-visible,
+.admin .topbar button:focus-visible {
+  outline: 3px solid rgba(215, 25, 54, .35);
+  outline-offset: 2px;
+}
+.admin .sidebar nav a.is-active {
+  background: var(--color-red);
+  color: var(--color-white);
+  box-shadow: 0 4px 12px rgba(215, 25, 54, .16);
+}
+.admin .sidebar nav a.is-active .material-icons {
+  color: var(--color-white);
+}
+.admin .sidebar nav a:hover:not(.is-active) {
+  background: var(--color-red-soft);
+  color: var(--color-red);
+}
+.admin .sidebar nav a .material-icons {
+  flex: 0 0 22px;
+  text-align: center;
+}
+.admin .table-wrap {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+}
+.admin table {
+  min-width: 620px;
+}
+.admin .panel > *,
+.admin .topbar > *,
+.admin .filters > * {
+  min-width: 0;
+}
+.admin h1,
+.admin h2,
+.admin h3,
+.admin td,
+.admin th,
+.admin label {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .cart-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cart-item {
+    grid-template-columns: 64px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .cart-item .cart-thumb {
+    width: 64px;
+    height: 64px;
+  }
+  .cart-item .cart-line-total {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .cart-item [data-remove] {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .cart-item .qty {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .cart-item .qty button {
+    min-width: 32px;
+    min-height: 36px;
+  }
+  .customer-site .page-head--row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+@media (max-width: 360px) {
+  .customer-site .container {
+    padding-inline: 12px;
+  }
+  .navbar-inner {
+    flex-wrap: wrap;
+  }
+  .navbar .nav-actions .btn {
+    white-space: normal;
+  }
+  .cart-item {
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .cart-item .cart-thumb {
+    width: 52px;
+    height: 52px;
+  }
+  .cart-item .cart-info h3 {
+    font-size: 13px;
+  }
+  .admin .panel {
+    padding-inline: 12px;
+  }
+}

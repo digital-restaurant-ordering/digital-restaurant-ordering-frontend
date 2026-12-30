@@ -1,21 +1,16 @@
 import { ROUTES } from "../../config/app-config.js";
-import { cartState, clearCart } from "../../state/cart.state.js";
+import { cartState, clearCart, reconcileCartItems } from "../../state/cart.state.js";
 import { waitForAuthReady } from "../../services/auth.service.js";
 import { getRestaurant } from "../../services/restaurant.service.js";
 import { createOrder } from "../../services/order.service.js";
-import { abaPaymentService } from "../../services/aba-payment.service.js";
 import { stepperHtml } from "../../components/customer/stepper.js";
 import { buildMenuUrl } from "./menu-branch-controller.js";
 import { createCheckoutController, renderCheckoutHtml } from "./checkout-controller.js";
 
 export function initialize() {
-  console.log("CHECKOUT.JS INITIALIZED");
-  console.log("1. INITIALIZE STARTED");
-
   const $ = (id) => document.getElementById(id);
   const root = $("checkout-root");
 
-  console.log("2. ROOT:", root);
   const params = new URLSearchParams(location.search);
   let active = true;
   let restaurantName = "";
@@ -37,15 +32,6 @@ export function initialize() {
   };
 
   $("stepper").innerHTML = stepperHtml(1);
-  console.log("BEFORE STEPPER");
-
-  $("stepper").innerHTML = stepperHtml(1);
-
-  console.log("AFTER STEPPER");
-
-  $("back-to-cart").href = cartHref();
-
-  console.log("AFTER BACK TO CART");
   $("back-to-cart").href = cartHref();
 
   const redirectToLogin = () => {
@@ -55,7 +41,6 @@ export function initialize() {
 
   const controller = createCheckoutController({
     submitOrder: (payload) => createOrder(payload),
-    paymentService: abaPaymentService,
     onOrderCreated: (order) => {
       // Preserve confirmation details before clearing the active cart.
       confirmationCart = structuredClone(cartState.get());
@@ -69,14 +54,6 @@ export function initialize() {
 
   function render() {
     if (!active) return;
-    console.log("CHECKOUT DEBUG:", {
-      cart: cartState.get(),
-      branchId: cartState.get().branchId,
-      items: cartState.get().items,
-      itemCount: cartState.get().items?.length,
-    });
-    console.log("CHECKOUT STATE:", controller.getState());
-    console.log("CONFIRMATION CART:", confirmationCart);
     root.innerHTML = renderCheckoutHtml({
       state: controller.getState(),
       cart: controller.getState().order && confirmationCart
@@ -89,7 +66,6 @@ export function initialize() {
       tableId,
       deliveryAddress,
       customerNote,
-      paymentCapabilities: controller.getPaymentCapabilities(),
       menuHref: menuHref(),
     });
   }
@@ -114,6 +90,9 @@ export function initialize() {
     if (event.target.id !== "checkout-form") return;
     event.preventDefault();
     const { branchId, items } = cartState.get();
+    if (cartState.get().validationStatus !== "validated" || cartState.get().unavailableItems?.length) {
+      return;
+    }
     await controller.placeOrder({
       branchId,
       orderType,
@@ -132,7 +111,47 @@ export function initialize() {
       return;
     }
 
-    const restaurantId = cartState.get().restaurantId || params.get("restaurant_id") || "";
+    let currentCart = cartState.get();
+    if (!currentCart.items.length || !currentCart.branchId) {
+      location.replace(ROUTES.cart);
+      return;
+    }
+
+    // Revalidate on checkout entry as well: localStorage is not an authority for current prices.
+    const [{ listPublicBranches }, { listMenu }] = await Promise.all([
+      import("../../services/branch.service.js"),
+      import("../../services/menu.service.js"),
+    ]);
+    const branchResult = await listPublicBranches(currentCart.restaurantId);
+    if (!active) return;
+    if (!branchResult.ok || !branchResult.data.some((branch) => branch.id === currentCart.branchId)) {
+      cartState.set({
+        ...currentCart, branchId: null, branchName: null, validationStatus: "unvalidated",
+        unavailableItems: [], items: currentCart.items.map((item) => ({ ...item, price: null, currency: null })),
+      });
+      location.replace(ROUTES.cart);
+      return;
+    }
+    const menuResult = await listMenu({ restaurantId: currentCart.restaurantId, branchId: currentCart.branchId });
+    if (!active) return;
+    if (!menuResult.ok) {
+      cartState.set({ ...currentCart, validationStatus: "error" });
+      location.replace(ROUTES.cart);
+      return;
+    }
+    const reconciled = reconcileCartItems(currentCart.items, menuResult.data, currentCart.branchId);
+    currentCart = {
+      ...currentCart, items: reconciled.items,
+      validationStatus: reconciled.unavailableItems.length ? "invalid" : "validated",
+      unavailableItems: reconciled.unavailableItems,
+    };
+    cartState.set(currentCart);
+    if (reconciled.unavailableItems.length) {
+      location.replace(ROUTES.cart);
+      return;
+    }
+
+    const restaurantId = currentCart.restaurantId || params.get("restaurant_id") || "";
     if (restaurantId) {
       const rest = await getRestaurant(restaurantId);
       if (!active) return;

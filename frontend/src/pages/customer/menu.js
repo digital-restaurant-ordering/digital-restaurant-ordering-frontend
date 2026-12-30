@@ -1,299 +1,225 @@
 import { ROUTES } from "../../config/app-config.js";
 import { listRestaurants } from "../../services/restaurant.service.js";
-import { listCategories } from "../../services/category.service.js";
 import { listMenu } from "../../services/menu.service.js";
 import { listPublicBranches } from "../../services/branch.service.js";
-import { dishCardHtml, skeletonHtml, errorHtml, emptyHtml } from "../../components/customer/cards.js";
+import { restaurantCardHtml, dishCardHtml, skeletonHtml, errorHtml, emptyHtml } from "../../components/customer/cards.js";
 import { bindAddToCart } from "../../components/customer/add-to-cart.js";
 import { escapeHtml } from "../../utils/validators.js";
-import { buildMenuUrl, createMenuBranchController } from "./menu-branch-controller.js";
 
 export function initialize() {
   const $ = (id) => document.getElementById(id);
   const grid = $("menu-grid");
+  const restaurantResults = $("restaurant-results");
   const chipsRoot = $("chips");
   const restaurantSelect = $("restaurant-select");
   const branchSelect = $("branch-select");
   const params = new URLSearchParams(location.search);
-
   let active = true;
   let restaurants = [];
+  let branchesByRestaurant = new Map();
+  let dishes = [];
   let restaurantId = params.get("restaurant_id") || "";
   let branchId = params.get("branch_id") || "";
   let categoryId = params.get("category_id") || "";
   let query = params.get("q") || "";
-  let restaurantName = "";
-  let categories = [];
-  let dishes = [];
-  let bootstrapController = null;
-  let cardObserver = null;
-  let branchChangeId = 0;
-  let restaurantChangeId = 0;
-
-  const branchCatalog = createMenuBranchController({
-    fetchBranches: listPublicBranches,
-    fetchMenu: listMenu,
-    onStateChange: (state) => {
-      branchId = state.branchId || "";
-      dishes = state.dishes;
-      renderBranchSelect(state);
-      updateBranchLine();
-      if (state.menuStatus === "loading") grid.innerHTML = skeletonHtml(6, "dish");
-      else if (state.menuStatus === "error") grid.innerHTML = errorHtml(state.menuError);
-      else if (state.menuStatus === "ready") renderGrid();
-    },
-  });
+  let requestId = 0;
+  let categoryNames = [];
+  let catalogFailureCount = 0;
 
   $("view-cart").href = ROUTES.cart;
   $("checkout-link").href = ROUTES.cart;
   $("menu-q").value = query;
 
-  function updateBranchLine() {
-    const line = $("branch-line");
-    if (!line) return;
-    if (!restaurantName) {
-      line.textContent = "Browse handcrafted dishes prepared to order.";
-      return;
+  function syncUrl({ replace = false } = {}) {
+    const url = new URL(location.href);
+    for (const [key, value] of [["restaurant_id", restaurantId], ["branch_id", branchId], ["category_id", categoryId], ["q", query.trim()]]) {
+      if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
     }
-    line.textContent = branchId
-      ? `${restaurantName} · Browse handcrafted dishes prepared to order.`
-      : `${restaurantName} · Select a branch for branch-specific pricing and availability.`;
+    const target = `${url.pathname}${url.search}${url.hash}`;
+    if (target !== `${location.pathname}${location.search}${location.hash}`) {
+      history[replace ? "replaceState" : "pushState"]({ ...history.state, customerRoute: true }, "", target);
+    }
   }
 
-  function renderRestaurantSelect(status = "ready") {
-    if (!restaurantSelect) return;
-    if (status === "loading") {
-      restaurantSelect.innerHTML = '<option value="">Loading restaurants…</option>';
-      restaurantSelect.disabled = true;
-      return;
-    }
-    if (status === "error") {
-      restaurantSelect.innerHTML = '<option value="">Restaurants unavailable</option>';
-      restaurantSelect.disabled = true;
-      return;
-    }
-    if (!restaurants.length) {
-      restaurantSelect.innerHTML = '<option value="">No active restaurants</option>';
-      restaurantSelect.disabled = true;
-      return;
-    }
-    restaurantSelect.innerHTML = `<option value="">Select a restaurant</option>${restaurants.map((r) =>
-      `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`).join("")}`;
-    restaurantSelect.disabled = false;
-    restaurantSelect.value = restaurantId || "";
+  function renderSelectors() {
+    restaurantSelect.innerHTML = `<option value="">All restaurants</option>${restaurants.map((r) => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`).join("")}`;
+    restaurantSelect.disabled = !restaurants.length;
+    restaurantSelect.value = restaurantId;
+    const branches = branchesByRestaurant.get(restaurantId) || [];
+    branchSelect.innerHTML = `<option value="">All branches / price later</option>${branches.map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name)}</option>`).join("")}`;
+    branchSelect.disabled = !restaurantId || !branches.length;
+    branchSelect.value = branchId;
   }
 
-  function renderBranchSelect(state = branchCatalog.getState()) {
-    if (!branchSelect) return;
-    let options;
-    if (!restaurantId) {
-      options = '<option value="">Select a restaurant first</option>';
-      branchSelect.disabled = true;
-    } else if (state.branchesStatus === "loading" || state.branchesStatus === "idle") {
-      options = '<option value="">Loading branches…</option>';
-      branchSelect.disabled = true;
-    } else if (state.branchesStatus === "error") {
-      options = '<option value="">Branches unavailable</option>';
-      branchSelect.disabled = true;
-    } else if (!state.branches.length) {
-      options = '<option value="">No active branches</option>';
-      branchSelect.disabled = true;
-    } else {
-      options = `<option value="">Select a branch</option>${state.branches.map((branch) =>
-        `<option value="${escapeHtml(branch.id)}">${escapeHtml(branch.name)}</option>`).join("")}`;
-      branchSelect.disabled = false;
-    }
-    branchSelect.innerHTML = options;
-    branchSelect.value = restaurantId ? (state.branchId || "") : "";
+  function renderCategories() {
+    const names = [...new Set(dishes.map((dish) => dish.categoryName).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+    categoryNames = names;
+    const choices = ["", ...names];
+    chipsRoot.innerHTML = choices.map((name) => `<button class="chip${categoryId === name ? " is-active" : ""}" type="button" data-cat="${escapeHtml(name)}" aria-pressed="${categoryId === name}">${escapeHtml(name || "All")}</button>`).join("");
   }
 
-  function syncMenuUrl({ replace = false } = {}) {
-    const target = buildMenuUrl(location.href, { restaurantId, branchId, categoryId, query });
-    if (target === `${location.pathname}${location.search}${location.hash}`) return;
-    history[replace ? "replaceState" : "pushState"]({ ...history.state, customerRoute: true }, "", target);
-  }
-
-  function renderChips() {
-    const allChip = `<button class="chip${categoryId === "" ? " is-active" : ""}" type="button" data-cat="" aria-pressed="${categoryId === ""}">All</button>`;
-    const categoryChips = categories.map((cat) => {
-      const selected = cat.id === categoryId;
-      return `<button class="chip${selected ? " is-active" : ""}" type="button" data-cat="${escapeHtml(cat.id)}" aria-pressed="${selected}">${escapeHtml(cat.name)}</button>`;
+  function renderSearchResults(q) {
+    if (!restaurantResults) return;
+    if (!q) { restaurantResults.hidden = true; restaurantResults.innerHTML = ""; return; }
+    const matches = restaurants.filter((restaurant) => {
+      const branches = branchesByRestaurant.get(restaurant.id) || [];
+      return restaurant.name.toLowerCase().includes(q) || branches.some((branch) => branch.name.toLowerCase().includes(q));
+    });
+    restaurantResults.hidden = !matches.length;
+    restaurantResults.innerHTML = matches.map((restaurant) => {
+      const branches = branchesByRestaurant.get(restaurant.id) || [];
+      const matchingBranches = branches.filter((branch) => branch.name.toLowerCase().includes(q));
+      const branchLinks = matchingBranches.map((branch) => {
+        const params = new URLSearchParams({ restaurant_id: restaurant.id, branch_id: branch.id, q: query.trim() });
+        return `<a class="btn btn-outline btn-sm" href="${ROUTES.menu}?${params}">View ${escapeHtml(branch.name)} menu</a>`;
+      }).join("");
+      return `<article class="card restaurant-search-result">
+        <div class="card-body"><h3>${escapeHtml(restaurant.name)}</h3>
+          ${restaurant.description ? `<p class="text-muted text-sm">${escapeHtml(restaurant.description)}</p>` : ""}
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <a class="btn btn-primary btn-sm" href="${ROUTES.menu}?restaurant_id=${encodeURIComponent(restaurant.id)}">View restaurant menu</a>
+            ${branchLinks}
+          </div>
+        </div>
+      </article>`;
     }).join("");
-    chipsRoot.innerHTML = allChip + categoryChips;
   }
 
   function renderGrid() {
-    cardObserver?.disconnect();
-    const normalizedQuery = query.trim().toLowerCase();
-    const filtered = dishes.filter((dish) => (!normalizedQuery
-      || `${dish.name} ${dish.description} ${dish.categoryName}`.toLowerCase().includes(normalizedQuery)));
-    grid.innerHTML = filtered.length
-      ? filtered.map((dish) => dishCardHtml(dish)).join("")
-      : emptyHtml("No dishes found", "Try another category or a different search.");
-    observeDishCards();
-  }
-
-  function observeDishCards() {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return;
-    const cards = [...grid.querySelectorAll(".dish-card")];
-    if (!cards.length) return;
-    cardObserver = new IntersectionObserver((entries, observer) => {
-      entries.forEach((entry) => {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add("is-visible");
-        observer.unobserve(entry.target);
-      });
-    }, { threshold: 0.08, rootMargin: "0px 0px -4% 0px" });
-    cards.forEach((card, index) => {
-      card.classList.add("menu-card-entering");
-      card.style.setProperty("--menu-card-delay", `${Math.min(index, 5) * 55}ms`);
-      cardObserver.observe(card);
+    if (!active) return;
+    const q = query.trim().toLowerCase();
+    renderSearchResults(q);
+    const selectedRestaurant = restaurants.find((r) => r.id === restaurantId);
+    const filtered = dishes.filter((dish) => {
+      const matchesCategory = !categoryId || dish.categoryName === categoryId || dish.categoryId === categoryId;
+      const haystack = [dish.name, dish.description, dish.categoryName, dish.restaurantName, ...(dish.branchNames || [])].join(" ").toLowerCase();
+      return (!restaurantId || dish.restaurantId === restaurantId)
+        && matchesCategory && (!q || haystack.includes(q));
     });
+    grid.innerHTML = filtered.length
+      ? filtered.map((dish) => dishCardHtml(dish, "USD", { allowBranchlessAdd: true })).join("")
+      : catalogFailureCount > 0 && catalogFailureCount === restaurants.length
+        ? errorHtml("Food catalogs are temporarily unavailable. Please try again later.")
+        : emptyHtml("No matching dishes", selectedRestaurant
+          ? "Try another keyword or category, or choose a different branch."
+          : "Try another food, restaurant, branch, or category search.");
   }
 
-  async function loadDishes() {
-    if (!restaurantId) return;
-    await branchCatalog.loadMenu({ restaurantId, categoryId });
+  function setStatus(message) {
+    const line = $("branch-line");
+    if (!line) return;
+    line.textContent = message;
   }
 
-  async function loadRestaurantCatalog({ requestedBranchId = "", signal } = {}) {
-    const selected = restaurants.find((r) => r.id === restaurantId) || null;
-    if (!selected) {
-      restaurantId = "";
-      branchId = "";
-      restaurantName = "";
-      categories = [];
-      dishes = [];
-      renderChips();
-      renderBranchSelect();
-      updateBranchLine();
-      grid.innerHTML = emptyHtml("Select a restaurant", "Choose an active restaurant above to view its branches and menu.");
-      return;
-    }
-
-    restaurantId = selected.id;
-    restaurantName = selected.name;
-    updateBranchLine();
-
-    const catResult = await listCategories(restaurantId, { signal });
-    if (!active || catResult.aborted || signal?.aborted) return;
-    categories = catResult.ok ? catResult.data : [];
-    if (categoryId && !categories.some((c) => c.id === categoryId)) categoryId = "";
-    renderChips();
-
-    const state = await branchCatalog.load({ restaurantId, requestedBranchId, categoryId });
-    if (!active || signal?.aborted) return;
-    if (requestedBranchId !== (state.branchId || "")) syncMenuUrl({ replace: true });
-  }
-
-  async function loadInitialCatalog() {
-    bootstrapController?.abort();
-    bootstrapController = new AbortController();
-    const { signal } = bootstrapController;
-    renderRestaurantSelect("loading");
+  async function loadCatalog() {
+    const id = ++requestId;
     grid.innerHTML = skeletonHtml(6, "dish");
-
-    const restResult = await listRestaurants({ signal });
-    if (!active || restResult.aborted || signal.aborted) return;
-
-    if (!restResult.ok) {
-      renderRestaurantSelect("error");
-      grid.innerHTML = errorHtml(restResult.error?.message || "We couldn't load restaurants. Refresh the page to try again.");
+    setStatus("Browse dishes from all partner restaurants. Prices and availability are confirmed after branch selection.");
+    const result = await listRestaurants();
+    if (!active || id !== requestId) return;
+    if (!result.ok) {
+      grid.innerHTML = errorHtml(result.error?.message || "We couldn't load restaurants.");
       return;
     }
-
-    restaurants = restResult.data;
+    restaurants = result.data;
     if (!restaurants.length) {
-      renderRestaurantSelect("ready");
-      renderChips();
+      renderSelectors();
       grid.innerHTML = emptyHtml("No restaurants available", "Check back soon for partner kitchens.");
       return;
     }
+    const [menus, branchResults] = await Promise.all([
+      Promise.all(restaurants.map(async (restaurant) => {
+        const menu = await listMenu({ restaurantId: restaurant.id });
+        if (!menu.ok) return { ok: false, dishes: [] };
+        return { ok: true, dishes: menu.data.map((dish) => ({
+          ...dish, restaurantId: restaurant.id, restaurantName: restaurant.name,
+          branchId: null, price: null, currency: null, available: false,
+        })) };
+      })),
+      Promise.all(restaurants.map((restaurant) => listPublicBranches(restaurant.id))),
+    ]);
+    if (!active || id !== requestId) return;
+    restaurants.forEach((restaurant, index) => {
+      branchesByRestaurant.set(restaurant.id, branchResults[index]?.ok ? branchResults[index].data : []);
+    });
+    catalogFailureCount = menus.filter((result) => !result.ok).length;
+    dishes = menus.flatMap((result) => result.dishes).filter((dish) => dish.id && dish.name);
+    dishes = dishes.map((dish) => ({
+      ...dish,
+      branchNames: (branchesByRestaurant.get(dish.restaurantId) || []).map((branch) => branch.name),
+    }));
+    if (restaurantId && !restaurants.some((restaurant) => restaurant.id === restaurantId)) {
+      restaurantId = ""; branchId = ""; syncUrl({ replace: true });
+    }
+    renderSelectors();
+    if (restaurantId) {
+      const branches = branchesByRestaurant.get(restaurantId) || [];
+      if (branchId && !branches.some((branch) => branch.id === branchId)) {
+        branchId = ""; syncUrl({ replace: true });
+      }
+      await loadSelectedBranchMenu(id);
+    }
+    renderCategories();
+    renderGrid();
+  }
 
-    const hadRequestedRestaurant = Boolean(restaurantId);
-    const matched = restaurantId ? restaurants.find((r) => r.id === restaurantId) : null;
-    if (!matched) {
-      restaurantId = "";
-      branchId = "";
-      categoryId = "";
-      renderRestaurantSelect("ready");
-      renderBranchSelect();
-      renderChips();
-      updateBranchLine();
-      if (hadRequestedRestaurant) syncMenuUrl({ replace: true });
-      grid.innerHTML = hadRequestedRestaurant
-        ? emptyHtml("Restaurant not found", "The requested restaurant is unavailable. Choose an active restaurant above.")
-        : emptyHtml("Select a restaurant", "Choose an active restaurant above to view its branches and menu.");
+  async function loadSelectedBranchMenu(parentRequestId = requestId) {
+    if (!restaurantId) return;
+    const selectedRestaurant = restaurants.find((restaurant) => restaurant.id === restaurantId);
+    if (!selectedRestaurant) return;
+    const currentId = ++requestId;
+    grid.innerHTML = skeletonHtml(6, "dish");
+    const result = await listMenu({ restaurantId, ...(branchId ? { branchId } : {}) });
+    if (!active || currentId !== requestId) return;
+    if (!result.ok) {
+      grid.innerHTML = errorHtml(result.error?.message || "We couldn't load this menu.");
       return;
     }
-
-    renderRestaurantSelect("ready");
-    await loadRestaurantCatalog({ requestedBranchId: branchId, signal });
+    dishes = result.data.map((dish) => ({
+      ...dish, restaurantId, restaurantName: selectedRestaurant.name,
+      branchNames: (branchesByRestaurant.get(restaurantId) || []).map((branch) => branch.name),
+    }));
+    catalogFailureCount = 0;
+    setStatus(branchId
+      ? `${selectedRestaurant.name} · Prices and availability are confirmed for the selected branch.`
+      : `${selectedRestaurant.name} · Browse dishes now; choose a branch in your cart to confirm prices and availability.`);
+    renderCategories();
+    renderGrid();
   }
+
+  restaurantSelect.addEventListener("change", async () => {
+    restaurantId = restaurantSelect.value;
+    branchId = "";
+    categoryId = "";
+    syncUrl();
+    renderSelectors();
+    if (restaurantId) await loadSelectedBranchMenu();
+    else await loadCatalog();
+  });
+
+  branchSelect.addEventListener("change", async () => {
+    branchId = branchSelect.value;
+    syncUrl();
+    if (restaurantId) await loadSelectedBranchMenu();
+  });
 
   chipsRoot.addEventListener("click", (event) => {
     const button = event.target.closest("[data-cat]");
-    if (!button || !restaurantId) return;
-    const nextCategoryId = button.dataset.cat;
-    if (nextCategoryId === categoryId) return;
-    categoryId = nextCategoryId;
-    renderChips();
-    loadDishes();
-  });
-
-  restaurantSelect?.addEventListener("change", async () => {
-    const nextRestaurantId = restaurantSelect.value;
-    if (nextRestaurantId && !restaurants.some((r) => r.id === nextRestaurantId)) {
-      restaurantSelect.value = restaurantId;
-      return;
-    }
-    const changeId = ++restaurantChangeId;
-    bootstrapController?.abort();
-    bootstrapController = new AbortController();
-    restaurantId = nextRestaurantId;
-    branchId = "";
-    categoryId = "";
-    syncMenuUrl();
-    await loadRestaurantCatalog({ requestedBranchId: "", signal: bootstrapController.signal });
-    if (changeId !== restaurantChangeId || !active) return;
-  });
-
-  branchSelect?.addEventListener("change", async () => {
-    const nextBranchId = branchSelect.value;
-    if (nextBranchId && !branchCatalog.getState().branches.some((branch) => branch.id === nextBranchId)) {
-      branchSelect.value = branchId;
-      return;
-    }
-    const changeId = ++branchChangeId;
-    branchId = nextBranchId;
-    syncMenuUrl();
-    const selected = await branchCatalog.selectBranch(branchId, { restaurantId, categoryId });
-    if (changeId !== branchChangeId || !active) return;
-    if (!selected) syncMenuUrl({ replace: true });
+    if (!button) return;
+    categoryId = button.dataset.cat || "";
+    syncUrl();
+    renderCategories();
+    renderGrid();
   });
 
   $("menu-q").addEventListener("input", (event) => {
     query = event.target.value;
+    syncUrl({ replace: true });
     renderGrid();
   });
 
-  bindAddToCart(grid, (id) => {
-    const found = dishes.find((dish) => dish.id === id);
-    if (!found) return null;
-    const branch = branchCatalog.getState().branches.find((b) => b.id === found.branchId);
-    return { ...found, restaurantId, branchName: branch?.name ?? null };
-  });
+  bindAddToCart(grid, (id) => dishes.find((dish) => dish.id === id) || null);
+  loadCatalog();
 
-  renderChips();
-  renderBranchSelect();
-  updateBranchLine();
-  loadInitialCatalog();
-
-  return () => {
-    active = false;
-    branchChangeId += 1;
-    bootstrapController?.abort();
-    branchCatalog.destroy();
-    cardObserver?.disconnect();
-  };
+  return () => { active = false; requestId += 1; };
 }

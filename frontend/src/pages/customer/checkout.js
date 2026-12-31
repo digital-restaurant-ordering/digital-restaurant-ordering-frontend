@@ -9,13 +9,9 @@ import { buildMenuUrl } from "./menu-branch-controller.js";
 import { createCheckoutController, renderCheckoutHtml } from "./checkout-controller.js";
 
 export function initialize() {
-  console.log("CHECKOUT.JS INITIALIZED");
-  console.log("1. INITIALIZE STARTED");
-
   const $ = (id) => document.getElementById(id);
   const root = $("checkout-root");
 
-  console.log("2. ROOT:", root);
   const params = new URLSearchParams(location.search);
   let active = true;
   let restaurantName = "";
@@ -37,15 +33,6 @@ export function initialize() {
   };
 
   $("stepper").innerHTML = stepperHtml(1);
-  console.log("BEFORE STEPPER");
-
-  $("stepper").innerHTML = stepperHtml(1);
-
-  console.log("AFTER STEPPER");
-
-  $("back-to-cart").href = cartHref();
-
-  console.log("AFTER BACK TO CART");
   $("back-to-cart").href = cartHref();
 
   const redirectToLogin = () => {
@@ -69,14 +56,6 @@ export function initialize() {
 
   function render() {
     if (!active) return;
-    console.log("CHECKOUT DEBUG:", {
-      cart: cartState.get(),
-      branchId: cartState.get().branchId,
-      items: cartState.get().items,
-      itemCount: cartState.get().items?.length,
-    });
-    console.log("CHECKOUT STATE:", controller.getState());
-    console.log("CONFIRMATION CART:", confirmationCart);
     root.innerHTML = renderCheckoutHtml({
       state: controller.getState(),
       cart: controller.getState().order && confirmationCart

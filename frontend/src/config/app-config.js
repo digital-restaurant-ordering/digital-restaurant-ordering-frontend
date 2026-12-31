@@ -19,14 +19,7 @@ export const ROUTES = Object.freeze({
   kitchen: "/src/pages/kitchen/kitchen.html",
   admin: "/src/pages/admin/dashboard.html",
 
-  firebase: Object.freeze({
-    apiKey: "AIzaSyB6F3Wd9hUcn9xfeC8h3bogMn2cg42vWN0",
-    authDomain: "restaurant-digital-order.firebaseapp.com",
-    projectId: "restaurant-digital-order",
-    storageBucket: "restaurant-digital-order.firebasestorage.app",
-    messagingSenderId: "669143200804",
-    appId: "1:669143200804:web:c29f64e66666fc71fe94b1",
-  }),
+  firebase: Object.freeze({ ...PUBLIC_CONFIG.firebase }),
 });
 
 /** Return a defined local page route, or null when that page is unavailable. */

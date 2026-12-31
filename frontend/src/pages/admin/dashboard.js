@@ -28,6 +28,7 @@ import {
   listCategories,
   createCategory,
 } from "../../services/category.service.js";
+import { listMenu } from "../../services/menu.service.js";
 import { adminService } from "../../services/admin-collections.js";
 import { statusLabel } from "../../utils/order-status.js";
 import { formatCurrency as money } from "../../utils/format-currency.js";
@@ -46,8 +47,34 @@ import {
   hasDashboardMembership,
   hasRestaurantWideAdminMembership,
   hasUnscopedManagerMembership,
+  readDashboardBranches,
   readIdentityContext,
 } from "../../state/identity-context.js";
+import { renderRestaurantsHtml } from "./restaurants-view.js";
+import {
+  renderBranchesHtml,
+  renderBranchFormHtml,
+  renderDeactivateBranchHtml,
+  validateBranchForm,
+} from "./branches-view.js";
+import {
+  renderTablesHtml,
+  renderTableFormHtml,
+  renderDeactivateTableHtml,
+  validateTableForm,
+} from "./tables-view.js";
+import { createMenuManagementController } from "./menu-management-controller.js";
+import {
+  renderMenuManagementHtml,
+  renderMenuItemFormHtml,
+  validateMenuItemForm,
+} from "./menu-management-view.js";
+import {
+  renderStaffManagementHtml,
+  renderStaffFormHtml,
+  renderStaffDeactivationHtml,
+  validateStaffForm,
+} from "./staff-management-view.js";
 import {
   connectSocket,
   disconnectSocket,
@@ -161,6 +188,15 @@ let lastRoute;
 
 let dashboardRestaurants = [];
 let accessibleBranches = [];
+let branchManagementState = {
+  status: "loading",
+  errorMessage: "",
+  emptyMessage: "",
+};
+let tableManagementStatus = "unavailable";
+let tableRecords = [];
+let staffManagementStatus = "unavailable";
+let staffRecords = [];
 let dashboardMemberships = [];
 
 let selectedRestaurantId = "";
@@ -227,6 +263,28 @@ const overviewController = createOverviewController({
   },
 
   onUnauthenticated: () => redirectToLogin(),
+});
+
+function renderMenuManagementBody() {
+  if (route() !== "menu") return;
+  const branch = accessibleBranches.find((entry) => entry.id === selectedBranchId);
+  const restaurant = dashboardRestaurants.find((entry) => entry.id === selectedRestaurantId);
+  const body = $("body");
+  if (!body) return;
+
+  body.innerHTML = renderMenuManagementHtml({
+    state: menuManagementController.getState(),
+    restaurantName: restaurant?.name || "",
+    branchName: branch?.name || "",
+    canManageMenu: hasRestaurantWideAdminMembership(dashboardMemberships, selectedRestaurantId),
+    query,
+  });
+}
+
+const menuManagementController = createMenuManagementController({
+  fetchCategories: listCategories,
+  fetchMenu: listMenu,
+  onStateChange: renderMenuManagementBody,
 });
 
 let modalStatusError = "";
@@ -401,6 +459,21 @@ function updateDataBadge() {
     return;
   }
 
+  if (currentRoute === "tables") {
+    badgeEl.textContent = "Table API unavailable";
+    return;
+  }
+
+  if (currentRoute === "menu") {
+    badgeEl.textContent = "Menu API";
+    return;
+  }
+
+  if (currentRoute === "staff") {
+    badgeEl.textContent = "Staff API unavailable";
+    return;
+  }
+
   const activeState =
     currentRoute === "orders"
       ? ordersController.getState()
@@ -411,6 +484,49 @@ function updateDataBadge() {
 
 const matches = (x) =>
   JSON.stringify({ ...x, image: "" }).toLowerCase().includes(query.toLowerCase());
+
+function renderRestaurantsView() {
+  return renderRestaurantsHtml(dashboardRestaurants.filter(matches));
+}
+
+function renderTablesView() {
+  const branch = accessibleBranches.find((entry) => entry.id === selectedBranchId);
+  return renderTablesHtml({
+    status: branch ? tableManagementStatus : "no-branch",
+    branchName: branch?.name || "",
+    branchId: branch?.id || "",
+    tables: tableRecords.filter(matches),
+    canManageTables: hasRestaurantWideAdminMembership(dashboardMemberships, selectedRestaurantId),
+  });
+}
+
+function renderStaffManagementBody() {
+  if (route() !== "staff") return;
+  const branch = accessibleBranches.find((entry) => entry.id === selectedBranchId);
+  const restaurant = dashboardRestaurants.find((entry) => entry.id === selectedRestaurantId);
+  const body = $("body");
+  if (!body) return;
+
+  body.innerHTML = renderStaffManagementHtml({
+    status: staffManagementStatus,
+    staffMembers: staffRecords.filter(matches),
+    restaurantId: selectedRestaurantId,
+    restaurantName: restaurant?.name || "",
+    branchId: branch?.id || "",
+    branchName: branch?.name || "",
+    branches: accessibleBranches,
+    canManageStaff: hasRestaurantWideAdminMembership(dashboardMemberships, selectedRestaurantId),
+    query,
+  });
+}
+
+function loadMenuManagement() {
+  return menuManagementController.load({
+    restaurantId: selectedRestaurantId,
+    branchId: selectedBranchId,
+    accessibleBranches,
+  });
+}
 
 const VIEWS = {
 
@@ -424,6 +540,10 @@ const VIEWS = {
 
   restaurants() {
     return renderRestaurantsView();
+  },
+
+  tables() {
+    return renderTablesView();
   },
 
   overview() {
@@ -530,28 +650,328 @@ const VIEWS = {
   },
 };
 
-function renderBranchesView() {
+function renderBranchesView(restaurantId = selectedRestaurantId) {
   const restaurantName =
     dashboardRestaurants.find(
-      (restaurant) => restaurant.id === selectedRestaurantId,
+      (restaurant) => restaurant.id === restaurantId,
     )?.name ?? "Selected restaurant";
 
-  const rows = accessibleBranches.map((branch) => `
-    <tr>
-      <td>${h(branch.name)}</td>
-      <td>${h(restaurantName)}</td>
-      <td>${h(branch.id)}</td>
-    </tr>
-  `);
+  return renderBranchesHtml({
+    status: branchManagementState.status,
+    branches: accessibleBranches.filter(matches),
+    restaurantName,
+    errorMessage: branchManagementState.errorMessage,
+    emptyMessage: branchManagementState.emptyMessage,
+    canManageBranches: hasRestaurantWideAdminMembership(dashboardMemberships, restaurantId),
+  });
+}
 
-  return card(
-    "Branches you can access",
-    table(
-      ["Branch", "Restaurant", "Branch ID"],
-      rows,
-      "No active branches available for this restaurant.",
-    ),
+function showBranchesView(restaurantId = selectedRestaurantId) {
+  const body = $("body");
+  const html = renderBranchesView(restaurantId);
+  if (body) body.innerHTML = html;
+  else view.innerHTML = html;
+}
+
+function openBranchForm(branch = null) {
+  if (!hasRestaurantWideAdminMembership(dashboardMemberships, selectedRestaurantId)) return;
+  if (branch && !accessibleBranches.some((entry) => entry.id === branch.id)) return;
+
+  const restaurantName = dashboardRestaurants.find((entry) => entry.id === selectedRestaurantId)?.name ?? "";
+  dialog.classList.add("branch-management-dialog");
+  dialog.innerHTML = renderBranchFormHtml(branch, restaurantName);
+  dialog.showModal();
+
+  const form = $("branch-management-form");
+  const nameInput = $("branch-name");
+  const nameError = $("branch-name-error");
+  const addressInput = $("branch-address");
+  const addressError = $("branch-address-error");
+  const status = $("branch-form-status");
+
+  const validate = () => {
+    const errors = validateBranchForm({ name: nameInput.value, address: addressInput.value });
+    nameError.textContent = errors.name || "";
+    nameInput.classList.toggle("is-invalid", Boolean(errors.name));
+    nameInput.setAttribute("aria-invalid", String(Boolean(errors.name)));
+    addressError.textContent = errors.address || "";
+    addressInput.classList.toggle("is-invalid", Boolean(errors.address));
+    addressInput.setAttribute("aria-invalid", String(Boolean(errors.address)));
+    return Object.keys(errors).length === 0;
+  };
+
+  nameInput.addEventListener("blur", validate);
+  addressInput.addEventListener("blur", validate);
+  form.addEventListener("input", () => {
+    if (nameInput.getAttribute("aria-invalid") === "true" || addressInput.getAttribute("aria-invalid") === "true") validate();
+    status.textContent = "";
+  });
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!validate()) {
+      status.textContent = "Correct the highlighted field before continuing.";
+      status.setAttribute("role", "alert");
+      return;
+    }
+
+    status.setAttribute("role", "status");
+    status.textContent = "Details are valid. Saving is unavailable; no request was sent.";
+  });
+}
+
+function openBranchDeactivation(branch) {
+  if (!hasRestaurantWideAdminMembership(dashboardMemberships, selectedRestaurantId)) return;
+  if (!accessibleBranches.some((entry) => entry.id === branch.id)) return;
+
+  const restaurantName = dashboardRestaurants.find((entry) => entry.id === selectedRestaurantId)?.name ?? "";
+  dialog.classList.add("branch-management-dialog");
+  dialog.innerHTML = renderDeactivateBranchHtml(branch, restaurantName);
+  dialog.showModal();
+}
+
+function openTableForm(table = null) {
+  if (!hasRestaurantWideAdminMembership(dashboardMemberships, selectedRestaurantId)) return;
+  const branch = accessibleBranches.find((entry) => entry.id === selectedBranchId);
+  if (!branch || (table && table.branchId !== branch.id)) return;
+
+  dialog.classList.add("table-management-dialog");
+  dialog.innerHTML = renderTableFormHtml(table, branch.name);
+  dialog.showModal();
+
+  const form = $("table-management-form");
+  const numberInput = $("table-number");
+  const capacityInput = $("table-capacity");
+  const numberError = $("table-number-error");
+  const capacityError = $("table-capacity-error");
+  const status = $("table-form-status");
+
+  const validate = () => {
+    const errors = validateTableForm({
+      tableNumber: numberInput.value,
+      capacity: capacityInput.value,
+    });
+    numberError.textContent = errors.tableNumber || "";
+    numberInput.classList.toggle("is-invalid", Boolean(errors.tableNumber));
+    numberInput.setAttribute("aria-invalid", String(Boolean(errors.tableNumber)));
+    capacityError.textContent = errors.capacity || "";
+    capacityInput.classList.toggle("is-invalid", Boolean(errors.capacity));
+    capacityInput.setAttribute("aria-invalid", String(Boolean(errors.capacity)));
+    return Object.keys(errors).length === 0;
+  };
+
+  numberInput.addEventListener("blur", validate);
+  capacityInput.addEventListener("blur", validate);
+  form.addEventListener("input", () => {
+    if (numberInput.getAttribute("aria-invalid") === "true" || capacityInput.getAttribute("aria-invalid") === "true") validate();
+    status.textContent = "";
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!validate()) {
+      status.textContent = "Correct the highlighted fields before continuing.";
+      status.setAttribute("role", "alert");
+      return;
+    }
+
+    status.setAttribute("role", "status");
+    status.textContent = "Details are valid. Saving is unavailable; no request was sent.";
+  });
+}
+
+function openTableDeactivation(table) {
+  if (!hasRestaurantWideAdminMembership(dashboardMemberships, selectedRestaurantId)) return;
+  const branch = accessibleBranches.find((entry) => entry.id === selectedBranchId);
+  if (!branch || table.branchId !== branch.id) return;
+
+  dialog.classList.add("table-management-dialog");
+  dialog.innerHTML = renderDeactivateTableHtml(table, branch.name);
+  dialog.showModal();
+}
+
+function openMenuManagementForm(item = null) {
+  const state = menuManagementController.getState();
+  const canManageMenu = hasRestaurantWideAdminMembership(
+    dashboardMemberships,
+    selectedRestaurantId,
   );
+  const branch = accessibleBranches.find((entry) => entry.id === selectedBranchId);
+  if (!canManageMenu || !branch || state.categoriesStatus !== "ready" || !state.categories.length) return;
+  if (item && !state.items.some((entry) => String(entry.id) === String(item.id))) return;
+  if (item?.branchId && item.branchId !== branch.id) return;
+
+  dialog.classList.add("menu-management-dialog");
+  dialog.innerHTML = renderMenuItemFormHtml({
+    item,
+    categories: state.categories,
+    branchName: branch.name,
+    currency: item?.branchId === branch.id ? item.currency || "" : "",
+  });
+  dialog.showModal();
+
+  const form = $("menu-management-form");
+  const nameInput = $("menu-item-name");
+  const categoryInput = $("menu-item-category");
+  const priceInput = $("menu-item-price");
+  const availabilityInput = $("menu-item-availability");
+  const nameError = $("menu-item-name-error");
+  const categoryError = $("menu-item-category-error");
+  const priceError = $("menu-item-price-error");
+  const availabilityError = $("menu-item-availability-error");
+  const status = $("menu-management-form-status");
+
+  const validate = () => {
+    const errors = validateMenuItemForm({
+      name: nameInput.value,
+      categoryId: categoryInput.value,
+      price: priceInput.value,
+      available: availabilityInput.value,
+      categories: state.categories,
+    });
+    nameError.textContent = errors.name || "";
+    categoryError.textContent = errors.categoryId || "";
+    priceError.textContent = errors.price || "";
+    availabilityError.textContent = errors.available || "";
+    [
+      [nameInput, errors.name],
+      [categoryInput, errors.categoryId],
+      [priceInput, errors.price],
+      [availabilityInput, errors.available],
+    ].forEach(([input, error]) => {
+      input.classList.toggle("is-invalid", Boolean(error));
+      input.setAttribute("aria-invalid", String(Boolean(error)));
+    });
+    return Object.keys(errors).length === 0;
+  };
+
+  [nameInput, categoryInput, priceInput, availabilityInput].forEach((input) =>
+    input.addEventListener("blur", validate),
+  );
+  form.addEventListener("input", () => {
+    if ([nameInput, categoryInput, priceInput, availabilityInput].some(
+      (input) => input.getAttribute("aria-invalid") === "true",
+    )) validate();
+    status.textContent = "";
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!validate()) {
+      status.textContent = "Correct the highlighted fields before continuing.";
+      status.setAttribute("role", "alert");
+      return;
+    }
+
+    status.setAttribute("role", "status");
+    status.textContent = "Details are valid. Saving is unavailable; no request was sent.";
+  });
+}
+
+function openStaffForm(staffMember = null) {
+  const canManageStaff = hasRestaurantWideAdminMembership(
+    dashboardMemberships,
+    selectedRestaurantId,
+  );
+  const branch = accessibleBranches.find((entry) => entry.id === selectedBranchId);
+  const staffMembersAvailable = ["ready", "empty"].includes(staffManagementStatus);
+  if (!canManageStaff || !branch) return;
+  if (staffMember && !staffRecords.some((entry) => String(entry.id) === String(staffMember.id))) return;
+  if (staffMember && String(staffMember.restaurantId) !== String(selectedRestaurantId)) return;
+  if (staffMember?.branchId && String(staffMember.branchId) !== String(branch.id)) return;
+  if (staffMember && !staffMember.branchId && String(staffMember.role).toLowerCase() !== "admin") return;
+
+  dialog.classList.add("staff-management-dialog");
+  dialog.innerHTML = renderStaffFormHtml({
+    staffMember,
+    restaurantName: dashboardRestaurants.find((entry) => entry.id === selectedRestaurantId)?.name || "",
+    branchName: branch.name,
+    branches: accessibleBranches,
+    selectedBranchId: branch.id,
+    staffMembers: staffRecords,
+    staffMembersAvailable,
+  });
+  dialog.showModal();
+
+  const form = $("staff-management-form");
+  const nameInput = $("staff-name");
+  const emailInput = $("staff-email");
+  const roleInput = $("staff-role");
+  const branchInput = $("staff-branch");
+  const fields = [
+    [nameInput, "staff-name-error", "name"],
+    [emailInput, "staff-email-error", "email"],
+    [roleInput, "staff-role-error", "role"],
+    [branchInput, "staff-branch-error", "branchId"],
+  ];
+  const lastAdminError = $("staff-last-admin-error");
+  const status = $("staff-form-status");
+
+  const validate = () => {
+    const errors = validateStaffForm({
+      name: nameInput.value,
+      email: emailInput.value,
+      role: roleInput.value,
+      branchId: branchInput.value,
+      accessibleBranches,
+      staffMembers: staffRecords,
+      staffMembersAvailable,
+      editingStaffId: staffMember?.id || "",
+    });
+    fields.forEach(([input, errorId, key]) => {
+      const error = errors[key] || "";
+      $(errorId).textContent = error;
+      input.classList.toggle("is-invalid", Boolean(error));
+      input.setAttribute("aria-invalid", String(Boolean(error)));
+    });
+    lastAdminError.textContent = errors.lastAdmin || "";
+    return Object.keys(errors).length === 0;
+  };
+
+  fields.forEach(([input]) => input.addEventListener("blur", validate));
+  roleInput.addEventListener("change", () => {
+    if (roleInput.value === "Admin") {
+      branchInput.value = "";
+    } else if (!branchInput.value) {
+      branchInput.value = branch.id;
+    }
+    validate();
+  });
+  form.addEventListener("input", () => {
+    if (fields.some(([input]) => input.getAttribute("aria-invalid") === "true")) validate();
+    status.textContent = "";
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!validate()) {
+      status.textContent = "Correct the highlighted fields before continuing.";
+      status.setAttribute("role", "alert");
+      return;
+    }
+
+    status.setAttribute("role", "status");
+    status.textContent = "Details are valid. Staff changes cannot be submitted until a confirmed API is available.";
+  });
+}
+
+function openStaffDeactivation(staffMember) {
+  const canManageStaff = hasRestaurantWideAdminMembership(
+    dashboardMemberships,
+    selectedRestaurantId,
+  );
+  const branch = accessibleBranches.find((entry) => entry.id === selectedBranchId);
+  if (!canManageStaff || !branch) return;
+  if (!staffRecords.some((entry) => String(entry.id) === String(staffMember.id))) return;
+  if (String(staffMember.restaurantId) !== String(selectedRestaurantId)) return;
+  if (staffMember.branchId && String(staffMember.branchId) !== String(branch.id)) return;
+  if (!staffMember.branchId && String(staffMember.role).toLowerCase() !== "admin") return;
+
+  const staffMembersAvailable = ["ready", "empty"].includes(staffManagementStatus);
+  dialog.classList.add("staff-management-dialog");
+  dialog.innerHTML = renderStaffDeactivationHtml({
+    staffMember,
+    staffMembers: staffRecords,
+    staffMembersAvailable,
+  });
+  dialog.showModal();
 }
 
 async function crud(name) {
@@ -654,6 +1074,22 @@ async function draw() {
       return;
     }
 
+    if (name === "tables") {
+      $("body").innerHTML = VIEWS.tables();
+      return;
+    }
+
+    if (name === "menu") {
+      renderMenuManagementBody();
+      await loadMenuManagement();
+      return;
+    }
+
+    if (name === "staff") {
+      renderStaffManagementBody();
+      return;
+    }
+
     $("body").innerHTML = SECTIONS[name]
       ? await crud(name)
       : await VIEWS[name]();
@@ -669,6 +1105,7 @@ async function render() {
   updateDataBadge();
 
   if (name !== lastRoute) {
+    if (lastRoute === "menu") menuManagementController.clear();
     query = "";
     filter = "";
     lastRoute = name;
@@ -745,7 +1182,7 @@ async function render() {
       : ""
     }
 
-      ${name !== "orders" && (options || SECTIONS[name])
+      ${name !== "orders" && name !== "tables" && (options || SECTIONS[name])
       ? `<div class="admin-search-wrap">
               ${icon("search")}
               <input class="input" type="search" id="search"
@@ -767,7 +1204,8 @@ async function render() {
       : ""
     }
 
-      ${SECTIONS[name]
+      ${SECTIONS[name] && name !== "restaurants" && name !== "branches" && name !== "tables" && name !== "menu"
+        && name !== "staff"
       ? `<button type="button" class="btn btn-primary" data-edit="new">
               ${icon("add")}Add ${SECTIONS[name].one}
             </button>`
@@ -803,6 +1241,21 @@ async function render() {
     return;
   }
 
+  if (name === "menu") {
+    await loadMenuManagement();
+    return;
+  }
+
+  if (name === "staff") {
+    await draw();
+    return;
+  }
+
+  if (name === "tables") {
+    await draw();
+    return;
+  }
+
   orders = (await orderService.list()).data;
   await draw();
 }
@@ -812,38 +1265,46 @@ async function loadRestaurantScope(restaurantId, preferredBranchId = "") {
     return false;
   }
 
+  if (route() === "branches") {
+    branchManagementState = { status: "loading", errorMessage: "", emptyMessage: "" };
+    showBranchesView(restaurantId);
+  }
+
   const requestSequence = ++scopeRequestSequence;
   const result = await userService.getDashboardBranches(restaurantId);
-
-  accessibleBranches = result.data.branches.filter(
-    (branch) =>
-      branch &&
-      typeof branch.id === "string" &&
-      typeof branch.name === "string" &&
-      branch.restaurant_id === restaurantId,
-  );
 
   if (requestSequence !== scopeRequestSequence) return false;
   if (!isCurrentFirebaseUser(dashboardUid)) return false;
 
-  if (
-    !result.ok ||
-    result.data?.success !== true ||
-    !Array.isArray(result.data?.branches)
-  ) {
-    location.replace(result.status === 401 ? ROUTES.login : ROUTES.home);
+  const branches = readDashboardBranches(result, restaurantId);
+  if (branches === null) {
+    if (result?.status === 401) {
+      location.replace(ROUTES.login);
+      return false;
+    }
+
+    if (route() === "branches") {
+      accessibleBranches = [];
+      selectedRestaurantId = restaurantId;
+      selectedBranchId = "";
+      branchManagementState = {
+        status: "error",
+        errorMessage: result?.status === 403
+          ? "You don't have permission to view branches for this restaurant."
+          : "Branches couldn't be loaded. Please try again.",
+        emptyMessage: "",
+      };
+      showBranchesView();
+      return false;
+    }
+
+    location.replace(ROUTES.home);
     return false;
   }
 
+  accessibleBranches = branches;
+  branchManagementState = { status: "ready", errorMessage: "", emptyMessage: "" };
   const previousBranchId = selectedBranchId;
-
-  accessibleBranches = result.data.branches.filter(
-    (branch) =>
-      branch &&
-      typeof branch.id === "string" &&
-      typeof branch.name === "string" &&
-      branch.restaurant_id === restaurantId,
-  );
 
   const isRestaurantAdmin = hasRestaurantWideAdminMembership(
     dashboardMemberships,
@@ -857,6 +1318,16 @@ async function loadRestaurantScope(restaurantId, preferredBranchId = "") {
 
     selectedRestaurantId = restaurantId;
     selectedBranchId = "";
+
+    if (route() === "branches") {
+      branchManagementState = {
+        status: "ready",
+        errorMessage: "",
+        emptyMessage: "No active assigned branch was returned for this Manager membership.",
+      };
+      showBranchesView();
+      return false;
+    }
 
     view.innerHTML = `
       <section class="card pad">
@@ -895,7 +1366,7 @@ async function loadRestaurantScope(restaurantId, preferredBranchId = "") {
 }
 
 async function openForm(name, item) {
-  if (name === "menu") return openMenuForm(item);
+  if (name === "menu") return openMenuManagementForm(item);
 
   const { fields } = SECTIONS[name];
 
@@ -1346,7 +1817,7 @@ async function openMenuForm(item = {}) {
       return showToast("That file isn't a readable image.", "error");
     }
 
-    done(await adminService.save("menu", next), "Saved (demo)");
+    showToast("Menu item saving is unavailable until its API contract is confirmed. No request was sent.", "error");
   };
 }
 
@@ -1355,6 +1826,87 @@ document.querySelector("main").addEventListener("click", async (e) => {
   if (!d) return;
 
   const name = route();
+
+  if (d.branchCreate) {
+    openBranchForm();
+    return;
+  }
+
+  if (d.branchRetry) {
+    loadRestaurantScope(selectedRestaurantId);
+    return;
+  }
+
+  if (d.branchEdit) {
+    const branch = accessibleBranches.find((entry) => entry.id === d.branchEdit);
+    if (branch) openBranchForm(branch);
+    return;
+  }
+
+  if (d.branchDeactivate) {
+    const branch = accessibleBranches.find((entry) => entry.id === d.branchDeactivate);
+    if (branch) openBranchDeactivation(branch);
+    return;
+  }
+
+  if (d.tableCreate) {
+    openTableForm();
+    return;
+  }
+
+  if (d.tableEdit) {
+    const table = tableRecords.find((entry) => String(entry.id) === d.tableEdit);
+    if (table) openTableForm(table);
+    return;
+  }
+
+  if (d.tableDeactivate) {
+    const table = tableRecords.find((entry) => String(entry.id) === d.tableDeactivate);
+    if (table) openTableDeactivation(table);
+    return;
+  }
+
+  if (d.menuRetry) {
+    await loadMenuManagement();
+    return;
+  }
+
+  if (d.menuCreate) {
+    openMenuManagementForm();
+    return;
+  }
+
+  if (d.menuEdit) {
+    const item = menuManagementController.getState().items.find(
+      (entry) => String(entry.id) === d.menuEdit,
+    );
+    if (item) openMenuManagementForm(item);
+    return;
+  }
+
+  if (d.staffCreate) {
+    openStaffForm();
+    return;
+  }
+
+  if (d.staffEdit) {
+    const staffMember = staffRecords.find(
+      (entry) => String(entry.id) === d.staffEdit,
+    );
+    if (staffMember) openStaffForm(staffMember);
+    return;
+  }
+
+  if (d.staffDeactivate) {
+    const staffMember = staffRecords.find(
+      (entry) => String(entry.id) === d.staffDeactivate,
+    );
+    if (staffMember) openStaffDeactivation(staffMember);
+    return;
+  }
+
+  if (name === "menu") return;
+  if (name === "staff") return;
 
   if (d.menuView) {
     openMenuView(rows.find((x) => x.id === Number(d.menuView)));
@@ -1510,6 +2062,10 @@ dialog.addEventListener("click", async (e) => {
 
 dialog.addEventListener("close", () => {
   modalStatusError = "";
+  dialog.classList.remove("branch-management-dialog");
+  dialog.classList.remove("table-management-dialog");
+  dialog.classList.remove("menu-management-dialog");
+  dialog.classList.remove("staff-management-dialog");
   orderDetailsController.clear();
   dialog.innerHTML = "";
 });
@@ -1519,7 +2075,9 @@ view.addEventListener("input", (e) => {
 
   if (t.id === "search") {
     query = t.value;
-    draw();
+    if (route() === "menu") renderMenuManagementBody();
+    else if (route() === "staff") renderStaffManagementBody();
+    else draw();
   }
 
   if (t.id === "filter") {

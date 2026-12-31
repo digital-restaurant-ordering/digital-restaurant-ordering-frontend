@@ -16,6 +16,7 @@ test("APP_CONFIG exposes the existing public API URL without changing compatibil
   assert.equal(ROUTES.API_BASE_URL, PUBLIC_CONFIG.apiBaseUrl);
   assert.equal(LOGO_URL, "/public/logos/logo.png");
   assert.deepEqual(firebaseConfig, ROUTES.firebase);
+  assert.deepEqual(ROUTES.firebase, PUBLIC_CONFIG.firebase);
   assert.equal(isFirebaseConfigured, true);
 });
 

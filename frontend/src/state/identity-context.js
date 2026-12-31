@@ -39,6 +39,19 @@ export function getDashboardRestaurants(memberships) {
   return [...restaurants.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
+/** Validate and scope the dashboard branch response before it enters UI state. */
+export function readDashboardBranches(result, restaurantId) {
+  if (!result?.ok || result.data?.success !== true || !Array.isArray(result.data.branches)) {
+    return null;
+  }
+
+  return result.data.branches.filter((branch) =>
+    branch
+      && typeof branch.id === "string"
+      && typeof branch.name === "string"
+      && branch.restaurant_id === restaurantId);
+}
+
 export function hasRestaurantWideAdminMembership(memberships, restaurantId) {
   return Array.isArray(memberships) && memberships.some((membership) =>
     membership?.status === "active"

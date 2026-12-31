@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { authState, isCurrentFirebaseUser, setFirebaseUser } from "../src/state/auth.state.js";
-import { getDashboardRestaurants, hasDashboardMembership, hasRestaurantWideAdminMembership, hasUnscopedManagerMembership, readIdentityContext } from "../src/state/identity-context.js";
+import { getDashboardRestaurants, hasDashboardMembership, hasRestaurantWideAdminMembership, hasUnscopedManagerMembership, readDashboardBranches, readIdentityContext } from "../src/state/identity-context.js";
 
 test("parses the user and memberships from their separate API response envelopes", () => {
   const user = { id: "db-user", full_name: "Pat" };
@@ -51,6 +51,23 @@ test("dashboard restaurant choices include only distinct restaurants with eligib
     { restaurant_id: "r4", restaurant_name: "Four", role: "cashier", branch_id: "b4", status: "active" },
     { restaurant_id: "r5", restaurant_name: "Five", role: "manager", branch_id: "b5", status: "inactive" },
   ]), [{ id: "r1", name: "One" }, { id: "r2", name: "Two" }]);
+});
+
+test("dashboard branch responses fail closed and only include valid branches for the selected restaurant", () => {
+  assert.equal(readDashboardBranches({ ok: false, status: 403, data: null }, "r1"), null);
+  assert.equal(readDashboardBranches({ ok: true, data: { success: true } }, "r1"), null);
+  assert.deepEqual(readDashboardBranches({
+    ok: true,
+    data: {
+      success: true,
+      branches: [
+        { id: "b1", name: "One", restaurant_id: "r1" },
+        { id: "b2", name: "Wrong restaurant", restaurant_id: "r2" },
+        { id: "b3", name: null, restaurant_id: "r1" },
+        null,
+      ],
+    },
+  }, "r1"), [{ id: "b1", name: "One", restaurant_id: "r1" }]);
 });
 
 test("only an active restaurant-wide Admin may have an empty branch list", () => {

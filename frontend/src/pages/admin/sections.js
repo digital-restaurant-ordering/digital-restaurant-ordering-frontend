@@ -7,6 +7,6 @@ export const SECTIONS = {
   categories: { one: "category", fields: [["name", "Name"], ["description", "Description", "optional"]], usedBy: ["menu", "category"] },
   modifiers: { one: "modifier group", fields: [["name", "Group name"], ["options", "Options, one per line as Name: price", "textarea"], ["required", "Required", "select", ["No", "Yes"]]] },
   tables: { one: "table", fields: [["name", "Table"], ["branch", "Branch", "select", { from: "branches" }], ["seats", "Seats", "number"], ["status", "Status", "select", ["Free", "Occupied", "Reserved"]]] },
-  staff: { one: "staff member", fields: [["name", "Name"], ["email", "Email", "email"], ["role", "Role", "select", ["Manager", "Cashier", "Kitchen", "Waiter"]], ["permissions", "Permissions", "checks", ["Orders", "Menu", "Staff", "Payments", "Reports"]]] },
+  staff: { one: "staff member", fields: [["name", "Name"], ["email", "Email", "email"], ["role", "Role", "select", ["Admin", "Manager", "Cashier", "Server", "Cook"]]] },
   inventory: { one: "stock item", fields: [["name", "Item"], ["stock", "In stock", "number"], ["unit", "Unit"], ["minimum", "Low-stock level", "number"]] },
 };

@@ -217,6 +217,188 @@ progress.completed {
     margin-top: 4px;
 }
 
+.admin dialog.branch-management-dialog {
+    width: min(520px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+}
+
+.branch-management-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.branch-management-head h2 {
+    margin-bottom: 4px;
+}
+
+.branch-management-head .btn {
+    flex: none;
+}
+
+.branch-management-note {
+    margin-top: var(--space-3);
+}
+
+.branch-dialog-content > .branch-management-note {
+    margin-bottom: var(--space-4);
+}
+
+.branch-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+
+.branch-dialog-actions .btn {
+    min-height: 44px;
+}
+
+.admin dialog.table-management-dialog {
+    width: min(520px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+}
+
+.table-management-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.table-management-head h2 {
+    margin-bottom: 4px;
+}
+
+.table-management-head .btn {
+    flex: none;
+}
+
+.table-management-note {
+    margin-top: var(--space-3);
+}
+
+.table-dialog-content > .table-management-note {
+    margin-bottom: var(--space-4);
+}
+
+.table-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+
+.table-dialog-actions .btn {
+    min-height: 44px;
+}
+
+.admin dialog.menu-management-dialog {
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+}
+
+.menu-management-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.menu-management-head h2 {
+    margin-bottom: 4px;
+}
+
+.menu-management-head .btn {
+    flex: none;
+}
+
+.menu-management-section {
+    margin-top: var(--space-4);
+}
+
+.menu-management-section h3 {
+    margin-bottom: var(--space-2);
+}
+
+.menu-management-note {
+    margin-top: var(--space-3);
+}
+
+.menu-management-dialog-content > .menu-management-note {
+    margin-bottom: var(--space-4);
+}
+
+.menu-management-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+
+.menu-management-dialog-actions .btn {
+    min-height: 44px;
+}
+
+.menu-item-description {
+    display: block;
+    color: var(--color-muted);
+    margin-top: 3px;
+}
+
+.admin dialog.staff-management-dialog {
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+}
+
+.staff-management-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.staff-management-head h2 {
+    margin-bottom: 4px;
+}
+
+.staff-management-head .btn {
+    flex: none;
+}
+
+.staff-management-note {
+    margin-top: var(--space-3);
+}
+
+.staff-management-dialog-content > .staff-management-note {
+    margin-bottom: var(--space-4);
+}
+
+.staff-management-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+
+.staff-management-dialog-actions .btn {
+    min-height: 44px;
+}
+
 .admin textarea.input {
     height: auto;
 }
@@ -1061,6 +1243,33 @@ pre {
 @media (max-width: 520px) {
     .admin .topbar h1 {
         font-size: 1.35rem;
+    }
+
+    .branch-management-head {
+        flex-direction: column;
+    }
+
+    .branch-management-head .btn,
+    .branch-dialog-actions .btn,
+    .table-management-head .btn,
+    .table-dialog-actions .btn,
+    .menu-management-head .btn,
+    .menu-management-dialog-actions .btn,
+    .staff-management-head .btn,
+    .staff-management-dialog-actions .btn {
+        width: 100%;
+    }
+
+    .table-management-head {
+        flex-direction: column;
+    }
+
+    .menu-management-head {
+        flex-direction: column;
+    }
+
+    .staff-management-head {
+        flex-direction: column;
     }
 
     .admin thead th,

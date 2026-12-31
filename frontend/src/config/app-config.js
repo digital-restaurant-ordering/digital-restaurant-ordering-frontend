@@ -7,7 +7,7 @@ export const APP_CONFIG = Object.freeze({
 });
 
 export const ROUTES = Object.freeze({
-  API_BASE_URL: "http://localhost:5000/api/v1",
+  API_BASE_URL: PUBLIC_CONFIG.apiBaseUrl,
   home: "/index.html",
   menu: "/src/pages/customer/menu.html",
   about: "/src/pages/customer/about.html",
@@ -19,7 +19,7 @@ export const ROUTES = Object.freeze({
   kitchen: "/src/pages/kitchen/kitchen.html",
   admin: "/src/pages/admin/dashboard.html",
 
-  firebase: Object.freeze({ ...PUBLIC_CONFIG.firebase }),
+  firebase: PUBLIC_CONFIG.firebase,
 });
 
 /** Return a defined local page route, or null when that page is unavailable. */

@@ -2,7 +2,7 @@ import { ROUTES } from "../../config/app-config.js";
 import { userService } from "../../services/user.service.js";
 import { authState, isCurrentFirebaseUser, setFirebaseUser } from "../../state/auth.state.js";
 import { readIdentityContext } from "../../state/identity-context.js";
-import { logout } from "../../services/auth.service.js";
+import { getIdToken, logout } from "../../services/auth.service.js";
 import { brandHtml } from "../../components/common/brand.js";
 
 export const $ = (id) => document.getElementById(id);
@@ -97,6 +97,8 @@ export async function runAuth({ firebaseStep, getErrorMessage, onBusy, showAlert
       if (firebaseUser?.uid) {
         setFirebaseUser(firebaseUser);
         uid = firebaseUser.uid;
+        // Temporary helper for manually testing authenticated API endpoints.
+        console.log("Firebase ID Token:", await getIdToken());
       }
     } catch (error) {
       showAlertFn(getErrorMessage(error));

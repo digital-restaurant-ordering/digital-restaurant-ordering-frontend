@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createMenuBranchController, buildMenuUrl } from "../src/pages/customer/menu-branch-controller.js";
 import { dishCardHtml } from "../src/components/customer/cards.js";
-import { addToCart, cartState, clearCart, removeItem } from "../src/state/cart.state.js";
+import { addToCart, cartState, clearCart, removeItem, reconcileCartItems } from "../src/state/cart.state.js";
 
 const REST_A = "10000000-0000-4000-8000-000000000001";
 const BRANCH_A1 = { id: "20000000-0000-4000-8000-000000000001", restaurantId: REST_A, name: "Downtown", address: "1 Main St" };
@@ -105,4 +105,99 @@ test("cart state preserves restaurantId and branchName and enforces single-branc
   assert.equal(cartState.get().branchId, null);
   assert.equal(cartState.get().restaurantId, null);
   assert.equal(cartState.get().branchName, null);
+});
+
+
+test("branchless dishes can be added to the cart with no fabricated price", () => {
+  clearCart();
+  const dish = {
+    id: "d3", name: "Amok", description: "Fish curry", image: null,
+    restaurantId: REST_A, restaurantName: "Delish Kitchen",
+    branchId: null, price: null, currency: null, available: false, isActive: true,
+  };
+  assert.equal(addToCart(dish, null, { restaurantId: REST_A }), "added");
+  const state = cartState.get();
+  assert.equal(state.branchId, null);
+  assert.equal(state.restaurantId, REST_A);
+  assert.equal(state.items[0].price, null);
+  assert.equal(state.items[0].currency, null);
+  assert.equal(state.validationStatus, "unvalidated");
+  clearCart();
+});
+
+test("cart rejects dishes from another restaurant unless the customer confirms a new cart", () => {
+  clearCart();
+  const dishA = { id: "a", name: "Dish A", restaurantId: REST_A, available: false };
+  const restaurantB = "10000000-0000-4000-8000-000000000002";
+  addToCart(dishA, null, { restaurantId: REST_A });
+  assert.equal(addToCart({ id: "b", name: "Dish B", restaurantId: restaurantB }, null, { restaurantId: restaurantB }), "restaurant-conflict");
+  assert.equal(cartState.get().items.length, 1);
+  assert.equal(addToCart({ id: "b", name: "Dish B", restaurantId: restaurantB }, null, {
+    restaurantId: restaurantB, replaceIfDifferentRestaurant: true,
+  }), "added");
+  assert.equal(cartState.get().restaurantId, restaurantB);
+  assert.equal(cartState.get().items.length, 1);
+  clearCart();
+});
+
+
+test("branch reconciliation uses only matching-branch menu rows and real prices", () => {
+  const branchItems = [
+    { id: "d1", branchId: BRANCH_A1.id, price: 4.25, currency: "usd", available: true },
+    { id: "d2", branchId: BRANCH_A1.id, price: null, currency: null, available: false },
+    { id: "d3", branchId: BRANCH_A2.id, price: 99, currency: "USD", available: true },
+  ];
+  const cartItems = [
+    { dishId: "d1", name: "Fish Amok", quantity: 2, price: null, currency: null },
+    { dishId: "d2", name: "Lok Lak", quantity: 1, price: null, currency: null },
+    { dishId: "missing", name: "Missing", quantity: 1, price: null, currency: null },
+    { dishId: "d3", name: "Wrong branch", quantity: 1, price: null, currency: null },
+  ];
+  const result = reconcileCartItems(cartItems, branchItems, BRANCH_A1.id);
+  assert.equal(result.items[0].price, 4.25);
+  assert.equal(result.items[0].currency, "USD");
+  assert.deepEqual(result.unavailableItems, ["d2", "missing", "d3"]);
+  assert.equal(result.items[1].price, null);
+  assert.equal(result.items[3].price, null);
+});
+
+
+test("reconciliation blocks mixed currencies instead of summing them as one total", () => {
+  const result = reconcileCartItems([
+    { dishId: "d1", name: "Dish 1", quantity: 1 },
+    { dishId: "d2", name: "Dish 2", quantity: 1 },
+  ], [
+    { id: "d1", branchId: BRANCH_A1.id, price: 4, currency: "USD", available: true },
+    { id: "d2", branchId: BRANCH_A1.id, price: 16000, currency: "KHR", available: true },
+  ], BRANCH_A1.id);
+  assert.equal(result.currencyConflict, true);
+  assert.deepEqual(result.unavailableItems, []);
+});
+
+
+test("removing an unavailable item restores checkout eligibility when the remaining cart is valid", () => {
+  clearCart();
+  cartState.set({
+    restaurantId: REST_A, branchId: BRANCH_A1.id, branchName: "Downtown",
+    validationStatus: "invalid", unavailableItems: ["bad-item"],
+    items: [
+      { dishId: "good-item", name: "Good", quantity: 1, price: 4, currency: "USD" },
+      { dishId: "bad-item", name: "Unavailable", quantity: 1, price: null, currency: null },
+    ],
+  });
+  removeItem("bad-item");
+  assert.equal(cartState.get().validationStatus, "validated");
+  assert.deepEqual(cartState.get().unavailableItems, []);
+  clearCart();
+});
+
+
+test("branch-specific add rejects a second currency instead of mixing cart totals", () => {
+  clearCart();
+  const first = { id: "usd-item", name: "USD item", price: 4, currency: "USD", available: true };
+  const second = { id: "khr-item", name: "KHR item", price: 16000, currency: "KHR", available: true };
+  assert.equal(addToCart(first, BRANCH_A1.id, { restaurantId: REST_A }), "added");
+  assert.equal(addToCart(second, BRANCH_A1.id, { restaurantId: REST_A }), "currency-conflict");
+  assert.equal(cartState.get().items.length, 1);
+  clearCart();
 });

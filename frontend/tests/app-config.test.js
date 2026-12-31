@@ -66,8 +66,9 @@ test("unavailable customer destinations are omitted instead of producing undefin
   assert.equal(getRoute("checkout"), "/src/pages/customer/checkout.html");
   assert.equal(accountLinksHtml(), "");
   const checkout = checkoutButtonHtml();
-  assert.doesNotMatch(checkout, /\sdisabled\s/);
+  assert.match(checkout, /\sdisabled\s/);
   assert.doesNotMatch(checkout, /undefined/);
+  assert.doesNotMatch(checkoutButtonHtml(true), /\sdisabled\s/);
 
   const card = restaurantCardHtml({
     id: "r1", name: "Cafe", cuisine: "Khmer", rating: 4.5,

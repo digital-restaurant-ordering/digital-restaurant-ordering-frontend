@@ -3,6 +3,7 @@ import { cartState, clearCart, reconcileCartItems } from "../../state/cart.state
 import { waitForAuthReady } from "../../services/auth.service.js";
 import { getRestaurant } from "../../services/restaurant.service.js";
 import { createOrder } from "../../services/order.service.js";
+import { abaPaymentService } from "../../services/aba-payment.service.js";
 import { stepperHtml } from "../../components/customer/stepper.js";
 import { buildMenuUrl } from "./menu-branch-controller.js";
 import { createCheckoutController, renderCheckoutHtml } from "./checkout-controller.js";
@@ -19,7 +20,7 @@ export function initialize() {
   let orderType = "pickup";
   let tableId = params.get("table_id") || "";
   let deliveryAddress = "";
-  let customerNote = null;
+  let customerNote = "";
 
   const cartHref = () => ROUTES.cart;
   const menuHref = () => {
@@ -41,6 +42,7 @@ export function initialize() {
 
   const controller = createCheckoutController({
     submitOrder: (payload) => createOrder(payload),
+    paymentService: abaPaymentService,
     onOrderCreated: (order) => {
       // Preserve confirmation details before clearing the active cart.
       confirmationCart = structuredClone(cartState.get());
@@ -54,9 +56,12 @@ export function initialize() {
 
   function render() {
     if (!active) return;
+    const state = controller.getState();
+    const isPlaced = state.status === "placed" && Boolean(state.order);
+    $("stepper").innerHTML = stepperHtml(isPlaced ? 2 : 1);
     root.innerHTML = renderCheckoutHtml({
-      state: controller.getState(),
-      cart: controller.getState().order && confirmationCart
+      state,
+      cart: isPlaced && confirmationCart
         ? confirmationCart
         : cartState.get(),
       restaurantName: confirmationCart
@@ -66,6 +71,7 @@ export function initialize() {
       tableId,
       deliveryAddress,
       customerNote,
+      paymentCapabilities: controller.getPaymentCapabilities(),
       menuHref: menuHref(),
     });
   }

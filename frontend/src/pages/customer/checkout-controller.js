@@ -1,4 +1,6 @@
+import { ABA_PAYMENT_STATUS, getPaymentStatusLabel } from "../../services/aba-payment.service.js";
 import { formatCurrency } from "../../utils/format-currency.js";
+import { statusLabel } from "../../utils/order-status.js";
 import { escapeHtml } from "../../utils/validators.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -73,11 +75,12 @@ export function buildCreateOrderPayload({ branchId, orderType, tableId = "", del
   };
 }
 
-export function createCheckoutController({ submitOrder, onOrderCreated, onUnauthenticated, onStateChange } = {}) {
+export function createCheckoutController({ submitOrder, paymentService, onOrderCreated, onUnauthenticated, onStateChange } = {}) {
   let state = {
     status: "editing",
     submitting: false,
     order: null,
+    paymentStatus: ABA_PAYMENT_STATUS.PENDING,
     errorMessage: "",
   };
 
@@ -122,6 +125,7 @@ export function createCheckoutController({ submitOrder, onOrderCreated, onUnauth
         status: "placed",
         submitting: false,
         order,
+        paymentStatus: order.payment_status || ABA_PAYMENT_STATUS.PENDING,
         errorMessage: "",
       });
       onOrderCreated?.(order);
@@ -133,13 +137,29 @@ export function createCheckoutController({ submitOrder, onOrderCreated, onUnauth
     }
   }
 
+  function getPaymentCapabilities() {
+    return paymentService?.getCapabilities?.() ?? {
+      configured: false,
+      provider: "ABA Bank Cambodia",
+      supportedStatuses: Object.values(ABA_PAYMENT_STATUS),
+      message: "Awaiting ABA Bank Cambodia merchant integration.",
+    };
+  }
+
   return {
     getState: () => state,
+    getPaymentCapabilities,
     placeOrder,
   };
 }
 
-export function renderCheckoutHtml({ state, cart, restaurantName = "", orderType = "pickup", tableId = "", deliveryAddress = "", customerNote = "", menuHref = "#" } = {}) {
+export function renderCheckoutHtml({ state, cart, restaurantName = "", orderType = "pickup", tableId = "", deliveryAddress = "", customerNote = "", paymentCapabilities = null, menuHref = "#" } = {}) {
+  const caps = paymentCapabilities ?? {
+    configured: false,
+    provider: "ABA Bank Cambodia",
+    message: "Awaiting ABA Bank Cambodia merchant integration.",
+  };
+
   if (state?.status === "placed" && state.order) {
     const o = state.order;
     const currency = typeof o.currency === "string" && o.currency.trim() ? o.currency.trim().toUpperCase() : null;
@@ -153,31 +173,58 @@ export function renderCheckoutHtml({ state, cart, restaurantName = "", orderType
       ["Discount", orderAmount(o.discount_amount)],
       ["Final total", orderAmount(o.total)],
     ].filter(([, value]) => value !== null);
+    const paymentLabel = getPaymentStatusLabel(o.payment_status || state.paymentStatus);
+    const orderStatusText = o.status ? statusLabel(o.status) : "Unknown";
 
     return `<div class="cart-layout">
       <section class="card cart-list" aria-labelledby="order-confirmed-title">
         <div class="cart-list-head">
           <h2 id="order-confirmed-title">Order #${escapeHtml(o.order_number || o.id)} Placed</h2>
-          <span class="badge">${escapeHtml(o.status)}</span>
+          <span class="badge">${escapeHtml(orderStatusText)}</span>
         </div>
-        <p class="text-muted">Restaurant: <strong>${escapeHtml(restaurantName || "Selected restaurant")}</strong> · Branch: <strong>${escapeHtml(cart?.branchName || o.branch_id)}</strong></p>
-        <p class="text-muted text-sm">Order type: ${escapeHtml(o.order_type)}</p>
-        <ul>${(o.items ?? []).map((item) => `
-          <li class="cart-item">
+        <div class="checkout-order-meta">
+          <p class="text-muted">Restaurant: <strong>${escapeHtml(restaurantName || "Selected restaurant")}</strong> · Branch: <strong>${escapeHtml(cart?.branchName || o.branch_id)}</strong></p>
+          <p class="text-muted text-sm">Order type: ${escapeHtml(o.order_type)}</p>
+        </div>
+        <ul>${(o.items ?? []).map((item) => {
+          const modifiers = Array.isArray(item.modifiers) && item.modifiers.length
+            ? `<p class="text-muted text-sm">${item.modifiers.map((m) => escapeHtml(m.name)).join(", ")}</p>`
+            : "";
+          return `<li class="cart-item">
             <div class="cart-info">
-              <h3>${escapeHtml(String(item.quantity))}× ${escapeHtml(item.item_name)}</h3>
+              <h3>${escapeHtml(String(item.quantity))}×&nbsp;${escapeHtml(item.item_name)}</h3>
+              ${modifiers}
               <p class="text-muted text-sm">${orderAmount(item.unit_price) ? `${orderAmount(item.unit_price)} each` : "Unit price not provided"}</p>
             </div>
             <strong class="cart-line-total">${orderAmount(item.line_total) || "Line total not provided"}</strong>
-          </li>`).join("")}</ul>
+          </li>`;
+        }).join("")}</ul>
       </section>
       <aside class="card summary" aria-labelledby="payment-title">
-        <h2 id="payment-title">Order Summary</h2>
+        <h2 id="payment-title">Summary &amp; Payment</h2>
         <dl class="summary-rows">
-          ${amountRows.map(([label, value]) => `<div><dt>${label === "Final total" ? "<strong>Final total</strong>" : label}</dt><dd>${label === "Final total" ? `<strong>${value}</strong>` : value}</dd></div>`).join("")}
+          ${amountRows.map(([label, value]) => label === "Final total"
+            ? `<div class="summary-row--total"><dt><strong>Final total</strong></dt><dd><strong>${value}</strong></dd></div>`
+            : `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}
+          <div><dt>Order status</dt><dd><span class="badge">${escapeHtml(orderStatusText)}</span></dd></div>
+          <div><dt>Payment status</dt><dd><span class="badge${(o.payment_status || state.paymentStatus) === ABA_PAYMENT_STATUS.PAID ? " badge--success" : ""}">${escapeHtml(paymentLabel)}</span></dd></div>
         </dl>
-        <p class="text-muted text-sm">Payment is not processed by this checkout. Order placement does not mean payment has been received.</p>
-        <a class="btn btn-outline btn-block" href="${escapeHtml(menuHref)}" style="margin-top:8px;">Browse Menu</a>
+        <div class="checkout-payment-section">
+          <div class="card checkout-payment-card">
+            <div class="checkout-payment-head">
+              <div class="checkout-payment-provider">
+                <span class="material-icons" aria-hidden="true">account_balance</span>
+                <strong>${escapeHtml(caps.provider)}</strong>
+              </div>
+              <span class="badge checkout-payment-badge">${caps.configured ? "Available" : "Unavailable"}</span>
+            </div>
+            <p class="text-muted text-sm checkout-payment-message">${escapeHtml(caps.message)}</p>
+            <button type="button" class="btn btn-primary btn-block" id="aba-pay-btn" disabled aria-disabled="true">
+              <span class="material-icons" aria-hidden="true">lock</span>Pay with ABA Bank (Awaiting Integration)
+            </button>
+          </div>
+        </div>
+        <a class="btn btn-outline btn-block checkout-summary-action" href="${escapeHtml(menuHref)}">Browse Menu</a>
       </aside>
     </div>`;
   }
@@ -198,12 +245,14 @@ export function renderCheckoutHtml({ state, cart, restaurantName = "", orderType
 
   return `<div class="cart-layout">
     <section class="card cart-list" aria-labelledby="checkout-form-title">
-      <h2 id="checkout-form-title">Order Details</h2>
-      <p class="text-muted text-sm" style="margin-bottom:12px;">
-        Restaurant: <strong>${escapeHtml(restaurantName || "Selected restaurant")}</strong> · Branch: <strong>${escapeHtml(branchLabel)}</strong>
-      </p>
-      ${state?.errorMessage ? `<p class="form-alert" role="alert">${escapeHtml(state.errorMessage)}</p>` : ""}
+      <div class="cart-list-head">
+        <h2 id="checkout-form-title">Order Details</h2>
+      </div>
       <form id="checkout-form" novalidate>
+        <p class="text-muted text-sm checkout-form-meta">
+          Restaurant: <strong>${escapeHtml(restaurantName || "Selected restaurant")}</strong> · Branch: <strong>${escapeHtml(branchLabel)}</strong>
+        </p>
+        ${state?.errorMessage ? `<p class="form-alert" role="alert">${escapeHtml(state.errorMessage)}</p>` : ""}
         <label class="field">Order Type
           <select class="input" id="order-type" name="order_type">
             <option value="pickup" ${orderType === "pickup" ? "selected" : ""}>Pickup</option>
@@ -222,16 +271,16 @@ export function renderCheckoutHtml({ state, cart, restaurantName = "", orderType
           </label>
         </div>
         <label class="field">Customer Note (optional)
-          <textarea class="input" id="customer-note" name="customer_note" rows="2" maxlength="2000" placeholder="Allergies, cutlery, or pickup instructions">${escapeHtml(customerNote)}</textarea>
+          <textarea class="input" id="customer-note" name="customer_note" rows="2" maxlength="2000" placeholder="Allergies, cutlery, or pickup instructions">${escapeHtml(customerNote ?? "")}</textarea>
         </label>
-        <h3 style="margin:16px 0 8px;">Items</h3>
+        <h3 class="checkout-items-heading">Items</h3>
         <ul>${items.map((item) => {
           const modifiers = Array.isArray(item.modifiers) && item.modifiers.length
             ? `<p class="text-muted text-sm">${item.modifiers.map((m) => escapeHtml(m.name)).join(", ")}</p>`
             : "";
           return `<li class="cart-item">
             <div class="cart-info">
-              <h3>${escapeHtml(String(item.quantity || 1))}× ${escapeHtml(item.name)}</h3>
+              <h3>${escapeHtml(String(item.quantity || 1))}×&nbsp;${escapeHtml(item.name)}</h3>
               ${modifiers}
               <p class="text-muted text-sm">${formatCurrency(Number(item.price || 0), item.currency || currency)} each</p>
             </div>
@@ -241,17 +290,36 @@ export function renderCheckoutHtml({ state, cart, restaurantName = "", orderType
       </form>
     </section>
     <aside class="card summary" aria-labelledby="checkout-summary-title">
-      <h2 id="checkout-summary-title">Order Summary</h2>
+      <div class="checkout-summary-head">
+        <h2 id="checkout-summary-title">Order Summary</h2>
+        <span class="badge checkout-estimate-badge">Estimate</span>
+      </div>
       <dl class="summary-rows">
-        <div><dt>Estimated subtotal</dt><dd>${formatCurrency(subtotal, currency)}</dd></div>
+        <div><dt>Estimated subtotal</dt><dd class="summary-amount--estimate">${formatCurrency(subtotal, currency)}</dd></div>
         <div><dt>Tax &amp; service fees</dt><dd class="text-muted">Calculated by backend</dd></div>
-        <div><dt>Final total</dt><dd class="text-muted">Confirmed by backend</dd></div>
+        <div><dt>Discounts</dt><dd class="text-muted">Calculated by backend</dd></div>
+        <div class="summary-row--total"><dt><strong>Final total</strong></dt><dd class="text-muted">Confirmed by backend</dd></div>
       </dl>
-      <p class="text-muted text-sm" style="margin-bottom:10px;">Displayed subtotal is an estimate. Final prices, taxes, fees, discounts, and total are calculated by the backend.</p>
+      <p class="text-muted text-sm checkout-summary-note">Displayed subtotal is an estimate based on current branch menu prices. Final prices, taxes, fees, discounts, and total are calculated by the backend when you place your order.</p>
       <button class="btn btn-primary btn-block" type="submit" form="checkout-form" id="place-order-btn" ${state?.submitting ? "disabled" : ""}>
         ${state?.submitting ? "Placing Order…" : "Place Order"}
       </button>
-      <p class="text-muted text-sm">Payment integration is not available here. Do not treat an order as paid until a verified payment method is connected.</p>
+      <div class="checkout-payment-section">
+        <div class="card checkout-payment-card">
+          <div class="checkout-payment-head">
+            <div class="checkout-payment-provider">
+              <span class="material-icons" aria-hidden="true">account_balance</span>
+              <strong>${escapeHtml(caps.provider)}</strong>
+            </div>
+            <span class="badge checkout-payment-badge">${caps.configured ? "Available" : "Unavailable"}</span>
+          </div>
+          <p class="text-muted text-sm checkout-payment-message">${escapeHtml(caps.message)}</p>
+          <p class="text-muted text-sm checkout-payment-status-note">Payment status remains <strong>Pending confirmation</strong> until verified by the backend.</p>
+          <button type="button" class="btn btn-outline btn-block" disabled aria-disabled="true">
+            <span class="material-icons" aria-hidden="true">lock</span>Pay with ABA Bank (Disabled)
+          </button>
+        </div>
+      </div>
     </aside>
   </div>`;
 }

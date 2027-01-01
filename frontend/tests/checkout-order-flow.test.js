@@ -8,6 +8,8 @@ import {
   createCheckoutController,
   renderCheckoutHtml,
 } from "../src/pages/customer/checkout-controller.js";
+import { createAbaPaymentService } from "../src/services/aba-payment.service.js";
+import { stepperHtml } from "../src/components/customer/stepper.js";
 
 const BRANCH_ID = "20000000-0000-4000-8000-000000000001";
 const DISH_ID = "60000000-0000-4000-8000-000000000001";
@@ -123,6 +125,7 @@ test("checkout controller submits an order, prevents duplicate submission, and r
       new Promise((resolve) => {
         resolveSubmit = resolve;
       }),
+    paymentService: createAbaPaymentService(),
     onOrderCreated: () => {
       cleared += 1;
     },
@@ -182,13 +185,46 @@ test("checkout controller submits an order, prevents duplicate submission, and r
     state: controller.getState(),
     cart: { branchId: BRANCH_ID, branchName: "BKK1", items: [] },
     restaurantName: "Golden Spoon",
+    paymentCapabilities: controller.getPaymentCapabilities(),
   });
 
   assert.match(html, /Order #ORD-123 Placed/);
+  assert.match(html, /Order Placed/);
+  assert.match(html, /1×&nbsp;Fish Amok/);
   assert.match(html, /\$4\.40/);
-  assert.match(html, /Payment is not processed by this checkout/i);
-  assert.doesNotMatch(html, /ABA Bank Cambodia/i);
-  assert.doesNotMatch(html, /aba-pay-btn/i);
+  assert.match(html, /Summary &amp; Payment/);
+  assert.match(html, /Pending confirmation/);
+  assert.match(html, /ABA Bank Cambodia/);
+  assert.match(html, /id="aba-pay-btn" disabled/);
+
+  const editingHtml = renderCheckoutHtml({
+    state: { status: "editing", submitting: false, order: null, errorMessage: "" },
+    cart: validatedCart,
+    restaurantName: "Golden Spoon",
+    customerNote: null,
+    paymentCapabilities: controller.getPaymentCapabilities(),
+  });
+  assert.match(editingHtml, /1×&nbsp;Fish Amok/);
+  assert.match(editingHtml, /Pay with ABA Bank \(Disabled\)/);
+  assert.doesNotMatch(editingHtml, />null<\/textarea>/);
+
+  const paidHtml = renderCheckoutHtml({
+    state: {
+      ...controller.getState(),
+      order: { ...controller.getState().order, status: "accepted", payment_status: "paid" },
+    },
+    cart: { branchId: BRANCH_ID, branchName: "BKK1", items: [] },
+    restaurantName: "Golden Spoon",
+    paymentCapabilities: controller.getPaymentCapabilities(),
+  });
+  assert.match(paidHtml, /Accepted/);
+  assert.match(paidHtml, />Paid</);
+
+  const step1 = stepperHtml(1);
+  assert.match(step1, /is-current[^>]*>[\s\S]*Checkout & Payment/);
+  const step2 = stepperHtml(2);
+  assert.match(step2, /is-done[^>]*>[\s\S]*Checkout & Payment/);
+  assert.match(step2, /is-current[^>]*>[\s\S]*Order Confirmation/);
 });
 
 test("checkout controller preserves cart on authentication and API failures", async () => {

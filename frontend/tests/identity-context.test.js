@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { authState, isCurrentFirebaseUser, setFirebaseUser } from "../src/state/auth.state.js";
-import { getDashboardRestaurants, hasDashboardMembership, hasRestaurantWideAdminMembership, hasUnscopedManagerMembership, readDashboardBranches, readIdentityContext } from "../src/state/identity-context.js";
+import { getDashboardRestaurants, getInitialDashboardRestaurantId, hasDashboardMembership, hasRestaurantWideAdminMembership, hasUnscopedManagerMembership, readDashboardBranches, readIdentityContext } from "../src/state/identity-context.js";
 
 test("parses the user and memberships from their separate API response envelopes", () => {
   const user = { id: "db-user", full_name: "Pat" };
@@ -51,6 +51,22 @@ test("dashboard restaurant choices include only distinct restaurants with eligib
     { restaurant_id: "r4", restaurant_name: "Four", role: "cashier", branch_id: "b4", status: "active" },
     { restaurant_id: "r5", restaurant_name: "Five", role: "manager", branch_id: "b5", status: "inactive" },
   ]), [{ id: "r1", name: "One" }, { id: "r2", name: "Two" }]);
+});
+
+test("initial restaurant scope accepts a saved restaurant only when current memberships authorize it", () => {
+  const memberships = [
+    { restaurant_id: "restaurant-b", restaurant_name: "Restaurant B", role: "manager", branch_id: "branch-b", status: "active" },
+  ];
+  assert.equal(getInitialDashboardRestaurantId(memberships, {
+    uid: "previous-user",
+    restaurantId: "restaurant-a",
+    branchId: "branch-a",
+  }), "restaurant-b");
+  assert.equal(getInitialDashboardRestaurantId(memberships, {
+    uid: "current-user",
+    restaurantId: "restaurant-b",
+    branchId: "branch-b",
+  }), "restaurant-b");
 });
 
 test("dashboard branch responses fail closed and only include valid branches for the selected restaurant", () => {

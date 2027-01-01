@@ -29,3 +29,42 @@ test("returns the standard failure result when response body reading rejects", a
     error: { message: "Unable to read the server response.", status: 200, details: null },
   });
 });
+
+test("refuses a protected request when its expected Firebase UID is not current", async () => {
+  let tokenCalls = 0;
+  let fetchCalls = 0;
+  const api = createApiClient({
+    baseUrl: "https://api.test",
+    getToken: async () => { tokenCalls += 1; return "test-token"; },
+    getCurrentUid: () => "account-b",
+    fetchImpl: async () => { fetchCalls += 1; return { ok: true, status: 201, text: async () => "{}" }; },
+  });
+
+  const result = await api.post("/payments/orders/order-a", {}, { expectedUid: "account-a" });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.equal(tokenCalls, 0);
+  assert.equal(fetchCalls, 0);
+});
+
+test("rechecks the expected Firebase UID after token retrieval and before fetch", async () => {
+  let currentUid = "account-a";
+  let fetchCalls = 0;
+  const api = createApiClient({
+    baseUrl: "https://api.test",
+    getToken: async (expectedUid) => {
+      assert.equal(expectedUid, "account-a");
+      currentUid = "account-b";
+      return "test-token";
+    },
+    getCurrentUid: () => currentUid,
+    fetchImpl: async () => { fetchCalls += 1; return { ok: true, status: 201, text: async () => "{}" }; },
+  });
+
+  const result = await api.post("/orders", {}, { expectedUid: "account-a" });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.equal(fetchCalls, 0);
+});

@@ -189,7 +189,8 @@ test("contextual data badge reflects live, loading, error, and demo views accura
   assert.equal(getDataBadgeText("overview", { status: "error" }), "Unavailable");
 
   assert.equal(getDataBadgeText("orders", { status: "ready" }), "Live data");
-  for (const mockRoute of ["payments", "reports", "settings", "menu"]) {
+  assert.equal(getDataBadgeText("payments", { status: "ready" }), "Live data");
+  for (const mockRoute of ["reports", "settings", "menu"]) {
     assert.equal(getDataBadgeText(mockRoute, { status: "ready" }), "Demo data");
   }
 });

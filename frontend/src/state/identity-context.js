@@ -39,6 +39,15 @@ export function getDashboardRestaurants(memberships) {
   return [...restaurants.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
+export function getInitialDashboardRestaurantId(memberships, savedScope) {
+  const restaurants = getDashboardRestaurants(memberships);
+  return restaurants.some((restaurant) => restaurant.id === savedScope?.restaurantId)
+    ? savedScope.restaurantId
+    : restaurants.find((restaurant) =>
+      hasRestaurantWideAdminMembership(memberships, restaurant.id),
+    )?.id ?? restaurants[0]?.id ?? "";
+}
+
 /** Validate and scope the dashboard branch response before it enters UI state. */
 export function readDashboardBranches(result, restaurantId) {
   if (!result?.ok || result.data?.success !== true || !Array.isArray(result.data.branches)) {

@@ -25,6 +25,13 @@ import {
 } from "./orders-controller.js";
 import { paymentService } from "../../services/payment.service.js";
 import {
+  createPaymentsController,
+  renderPaymentsHtml,
+  canConfirmPayments,
+  canRefundPayments,
+  PAYMENT_STATUS_LABELS,
+} from "./payments-controller.js";
+import {
   listCategories,
   createCategory,
 } from "../../services/category.service.js";
@@ -47,9 +54,17 @@ import {
   hasDashboardMembership,
   hasRestaurantWideAdminMembership,
   hasUnscopedManagerMembership,
+  getInitialDashboardRestaurantId,
   readDashboardBranches,
   readIdentityContext,
 } from "../../state/identity-context.js";
+import {
+  clearDashboardScope,
+  getMembershipAuthorizedBranches,
+  readDashboardScope,
+  saveDashboardScope,
+  subscribeToDashboardIdentity,
+} from "../../state/dashboard-scope.js";
 import { renderRestaurantsHtml } from "./restaurants-view.js";
 import {
   renderBranchesHtml,
@@ -203,38 +218,18 @@ let selectedRestaurantId = "";
 let selectedBranchId = "";
 let dashboardUid = "";
 let scopeRequestSequence = 0;
+let dashboardAuthUnsubscribe = null;
 
 // Admin overview can show all branches or one selected branch.
 // Managers are always restricted to their assigned branches.
 let overviewScope = "restaurant";
 
 let statusSocketUnsubscribe = null;
+let paymentSocketUnsubscribe = null;
+let reconnectSocketUnsubscribe = null;
+let paymentRealtimeTimer = null;
 let lastRealtimeStatus = "";
-
-const SCOPE_STORAGE_KEY = "delish.admin.scope";
-
-function saveDashboardScope(uid, restaurantId, branchId) {
-  try {
-    sessionStorage.setItem(
-      SCOPE_STORAGE_KEY,
-      JSON.stringify({ uid, restaurantId, branchId }),
-    );
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-function readDashboardScope(uid) {
-  try {
-    const raw = sessionStorage.getItem(SCOPE_STORAGE_KEY);
-    if (!raw) return null;
-
-    const parsed = JSON.parse(raw);
-    return parsed?.uid === uid ? parsed : null;
-  } catch {
-    return null;
-  }
-}
+let paymentFallbackInterval = null;
 
 const route = () => document.body.dataset.view;
 
@@ -353,6 +348,35 @@ function renderOrderDetailsDialog() {
   }
 }
 
+function renderPaymentsView() {
+  if (route() !== "payments") return;
+  const body = $("body");
+  if (!body) return;
+  body.innerHTML = renderPaymentsHtml(paymentsController.getState(), {
+    branchName: accessibleBranches.find((branch) => branch.id === selectedBranchId)?.name ?? "",
+    memberships: dashboardMemberships,
+    restaurantId: selectedRestaurantId,
+    branchId: selectedBranchId,
+    query,
+  });
+}
+
+function getPaymentsLoadOptions({ offset = paymentsController.getState().offset } = {}) {
+  return {
+    branchId: selectedBranchId,
+    restaurantId: selectedRestaurantId,
+    accessibleBranches,
+    memberships: dashboardMemberships,
+    status: filter,
+    limit: paymentsController.getState().limit,
+    offset,
+  };
+}
+
+function ensurePaymentsLoaded(options) {
+  return paymentsController.ensureLoaded(getPaymentsLoadOptions(options));
+}
+
 const ordersController = createOrdersController({
   fetchOrders: getBranchOrders,
 
@@ -398,6 +422,24 @@ const orderStatusController = createOrderStatusController({
   onUnauthenticated: () => redirectToLogin(),
 });
 
+const paymentsController = createPaymentsController({
+  listBranchOrders: (branchId, options) =>
+    paymentService.listBranchOrders(branchId, options),
+  listPendingOrders: (branchId, options) =>
+    paymentService.listPendingOrders(branchId, options),
+  confirmPayment: (paymentId, options) =>
+    paymentService.confirmPayment(paymentId, options),
+  rejectPayment: (paymentId, options) =>
+    paymentService.rejectPayment(paymentId, options),
+  refundPayment: (paymentId, options) =>
+    paymentService.refundPayment(paymentId, options),
+  onStateChange: () => {
+    updateDataBadge();
+    if (route() === "payments") renderPaymentsView();
+  },
+  onUnauthenticated: () => redirectToLogin(),
+});
+
 function handleRealtimeStatus(event) {
   if (
     !event ||
@@ -422,6 +464,35 @@ function handleRealtimeStatus(event) {
 
   ordersController.applyOrderUpdate(updatedOrder);
   orderDetailsController.applyOrderUpdate(updatedOrder);
+  if (route() === "payments") {
+    schedulePaymentRealtimeRefresh();
+  }
+}
+
+function schedulePaymentRealtimeRefresh() {
+  if (!selectedBranchId || !accessibleBranches.some((branch) => branch.id === selectedBranchId)) return;
+  if (paymentRealtimeTimer) return;
+  paymentRealtimeTimer = window.setTimeout(async () => {
+    paymentRealtimeTimer = null;
+    if (route() !== "payments") return;
+    await paymentsController.load({
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      memberships: dashboardMemberships,
+      status: filter,
+      limit: paymentsController.getState().limit,
+      offset: paymentsController.getState().offset,
+    });
+  }, 250);
+}
+
+function handleRealtimePayment(event) {
+  if (!event || typeof event !== "object") return;
+  if (!event.order_id || typeof event.order_id !== "string") return;
+  if (event.branch_id && event.branch_id !== selectedBranchId) return;
+  if (!selectedBranchId || !accessibleBranches.some((branch) => branch.id === selectedBranchId)) return;
+  schedulePaymentRealtimeRefresh();
 }
 
 async function selectRealtimeBranch(branchId, restaurantId) {
@@ -437,11 +508,30 @@ statusSocketUnsubscribe = onSocket(
   "order:status_updated",
   handleRealtimeStatus,
 );
+paymentSocketUnsubscribe = onSocket(
+  "payment:status_updated",
+  handleRealtimePayment,
+);
+reconnectSocketUnsubscribe = onSocket("connect", () => {
+  if (route() === "payments") schedulePaymentRealtimeRefresh();
+});
+
+if (!paymentFallbackInterval) {
+  paymentFallbackInterval = window.setInterval(() => {
+    if (route() !== "payments" || document.visibilityState === "hidden") return;
+    if (!selectedBranchId || !accessibleBranches.some((branch) => branch.id === selectedBranchId)) return;
+    schedulePaymentRealtimeRefresh();
+  }, 30000);
+}
 
 window.addEventListener(
   "pagehide",
   () => {
     statusSocketUnsubscribe?.();
+    paymentSocketUnsubscribe?.();
+    reconnectSocketUnsubscribe?.();
+    if (paymentRealtimeTimer) window.clearTimeout(paymentRealtimeTimer);
+    if (paymentFallbackInterval) window.clearInterval(paymentFallbackInterval);
     disconnectSocket();
   },
   { once: true },
@@ -477,7 +567,9 @@ function updateDataBadge() {
   const activeState =
     currentRoute === "orders"
       ? ordersController.getState()
-      : overviewController.getState();
+      : currentRoute === "payments"
+        ? paymentsController.getState()
+        : overviewController.getState();
 
   badgeEl.textContent = getDataBadgeText(currentRoute, activeState);
 }
@@ -566,34 +658,15 @@ const VIEWS = {
     return renderOrdersHtml(ordersController.getState(), { branchName });
   },
 
-  payments: async () => {
-    const list = (await paymentService.list()).data.filter(
-      (o) => (!filter || o.paid === filter) && matches(o),
-    );
-
-    const rowsHtml = list.map((o) => `
-      <tr>
-        <td class="col-order"><span class="order-id">#${h(o.id)}</span></td>
-        <td class="col-customer">${h(o.customer)}</td>
-        <td class="col-method"><span class="payment-method">${h(o.method)}</span></td>
-        <td class="col-amount">${money(o.amount)}</td>
-        <td class="col-status">${badge(o.paid)}</td>
-      </tr>
-    `);
-
-    return `
-      <section class="card table-card payments-card">
-        <div class="table-card-head">
-          <div>
-            <h2>Payment records</h2>
-            <p class="text-muted text-sm">
-              ${list.length} ${list.length === 1 ? "transaction" : "transactions"}
-            </p>
-          </div>
-        </div>
-        ${table(["Order", "Customer", "Method", "Amount", "Status"], rowsHtml)}
-      </section>
-    `;
+  payments() {
+    void ensurePaymentsLoaded();
+    return renderPaymentsHtml(paymentsController.getState(), {
+      branchName: accessibleBranches.find((branch) => branch.id === selectedBranchId)?.name ?? "",
+      memberships: dashboardMemberships,
+      restaurantId: selectedRestaurantId,
+      branchId: selectedBranchId,
+      query,
+    });
   },
 
   reports() {
@@ -1123,7 +1196,7 @@ async function render() {
 
   const options = {
     orders: STATUSES,
-    payments: ["Paid", "Pending"],
+    payments: ["pending", "paid", "failed", "refunded"],
   }[name];
 
   const isRestaurantAdmin = hasRestaurantWideAdminMembership(
@@ -1197,7 +1270,7 @@ async function render() {
               <option value="">All statuses</option>
               ${options.map((s) => `
                 <option value="${s}" ${filter === s ? "selected" : ""}>
-                  ${statusLabel(s)}
+                  ${name === "payments" ? PAYMENT_STATUS_LABELS[s] : statusLabel(s)}
                 </option>
               `).join("")}
             </select>`
@@ -1241,6 +1314,11 @@ async function render() {
     return;
   }
 
+  if (name === "payments") {
+    await ensurePaymentsLoaded({ offset: 0 });
+    return;
+  }
+
   if (name === "menu") {
     await loadMenuManagement();
     return;
@@ -1276,8 +1354,8 @@ async function loadRestaurantScope(restaurantId, preferredBranchId = "") {
   if (requestSequence !== scopeRequestSequence) return false;
   if (!isCurrentFirebaseUser(dashboardUid)) return false;
 
-  const branches = readDashboardBranches(result, restaurantId);
-  if (branches === null) {
+  const returnedBranches = readDashboardBranches(result, restaurantId);
+  if (returnedBranches === null) {
     if (result?.status === 401) {
       location.replace(ROUTES.login);
       return false;
@@ -1302,14 +1380,17 @@ async function loadRestaurantScope(restaurantId, preferredBranchId = "") {
     return false;
   }
 
-  accessibleBranches = branches;
-  branchManagementState = { status: "ready", errorMessage: "", emptyMessage: "" };
-  const previousBranchId = selectedBranchId;
-
   const isRestaurantAdmin = hasRestaurantWideAdminMembership(
     dashboardMemberships,
     restaurantId,
   );
+  accessibleBranches = getMembershipAuthorizedBranches(
+    dashboardMemberships,
+    restaurantId,
+    returnedBranches,
+  );
+  branchManagementState = { status: "ready", errorMessage: "", emptyMessage: "" };
+  const previousBranchId = selectedBranchId;
 
   if (!accessibleBranches.length && !isRestaurantAdmin) {
     if (selectedBranchId) {
@@ -1827,6 +1908,131 @@ document.querySelector("main").addEventListener("click", async (e) => {
 
   const name = route();
 
+  if (d.paymentPage) {
+    const current = paymentsController.getState();
+    const nextOffset = d.paymentPage === "next"
+      ? current.offset + current.limit
+      : Math.max(0, current.offset - current.limit);
+    await paymentsController.load({
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      memberships: dashboardMemberships,
+      status: filter,
+      limit: current.limit,
+      offset: nextOffset,
+    });
+    return;
+  }
+
+  if (d.paymentConfirm) {
+    if (!canConfirmPayments({
+      memberships: dashboardMemberships,
+      restaurantId: selectedRestaurantId,
+      branchId: selectedBranchId,
+    })) return;
+    const verificationMethod = d.paymentMethod === "cash" ? "cash_received" : "merchant_app";
+    dialog.innerHTML = `
+      <form id="payment-confirm-form">
+        <h2>Confirm payment</h2>
+        <label class="field">Staff verification note
+          <textarea class="input" name="note" rows="3" maxlength="1000" placeholder="${d.paymentMethod === "cash" ? "Cash counted and received" : "Verified in ABA Mobile"}"></textarea>
+        </label>
+        ${d.paymentMethod === "cash" ? "" : `<label class="field">Verified transaction reference (optional)
+          <input class="input" name="transaction_reference" maxlength="150" />
+        </label>`}
+        <div class="row">
+          <button type="button" class="btn btn-outline" data-close>Cancel</button>
+          <button type="submit" class="btn btn-primary">Confirm payment</button>
+        </div>
+      </form>
+    `;
+    dialog.showModal();
+    $("payment-confirm-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const body = Object.fromEntries(new FormData(event.currentTarget));
+      const result = await paymentsController.runAction(d.paymentConfirm, () =>
+        paymentService.confirmPayment(d.paymentConfirm, {
+          verificationMethod,
+          note: body.note?.trim() || null,
+          transactionReference: d.paymentMethod === "cash" ? null : (body.transaction_reference?.trim() || null),
+        }));
+      if (result.ok) {
+        dialog.close();
+        showToast("Payment confirmed.", "success");
+        await paymentsController.load({
+          branchId: selectedBranchId,
+          restaurantId: selectedRestaurantId,
+          accessibleBranches,
+          memberships: dashboardMemberships,
+          status: filter,
+          limit: 20,
+          offset: 0,
+        });
+      } else {
+        showToast(result.error?.message || "Unable to confirm payment.", "error");
+      }
+    };
+    return;
+  }
+
+  if (d.paymentReject || d.paymentRefund) {
+    const isRefund = Boolean(d.paymentRefund);
+    const paymentId = d.paymentRefund || d.paymentReject;
+    const authorized = isRefund
+      ? canRefundPayments({
+          memberships: dashboardMemberships,
+          restaurantId: selectedRestaurantId,
+          branchId: selectedBranchId,
+        })
+      : canConfirmPayments({
+          memberships: dashboardMemberships,
+          restaurantId: selectedRestaurantId,
+          branchId: selectedBranchId,
+        });
+    if (!authorized) return;
+    dialog.innerHTML = `
+      <form id="payment-action-form">
+        <h2>${isRefund ? "Refund payment" : "Reject payment"}</h2>
+        <p class="text-muted">${isRefund ? "This records a manual full refund. It does not call an ABA provider." : "Rejecting a pending payment leaves the order placed."}</p>
+        <label class="field">${isRefund ? "Refund" : "Rejection"} reason
+          <textarea class="input" name="reason" rows="4" maxlength="1000" required></textarea>
+        </label>
+        <div class="row">
+          <button type="button" class="btn btn-outline" data-close>Cancel</button>
+          <button type="submit" class="btn btn-primary">${isRefund ? "Refund" : "Reject"}</button>
+        </div>
+      </form>
+    `;
+    dialog.showModal();
+    $("payment-action-form").onsubmit = async (event) => {
+      event.preventDefault();
+      const reason = String(new FormData(event.currentTarget).get("reason") || "").trim();
+      if (!reason) {
+        showToast(`A non-empty ${isRefund ? "refund" : "rejection"} reason is required.`, "error");
+        return;
+      }
+      const result = await paymentsController.runAction(paymentId, () =>
+        isRefund
+          ? paymentService.refundPayment(paymentId, { reason })
+          : paymentService.rejectPayment(paymentId, { reason }));
+      if (result.ok) {
+        dialog.close();
+        showToast(isRefund ? "Refund recorded." : "Payment rejected.", "success");
+        await paymentsController.load({
+          branchId: selectedBranchId,
+          restaurantId: selectedRestaurantId,
+          accessibleBranches,
+          memberships: dashboardMemberships,
+          status: filter,
+          limit: 20,
+          offset: 0,
+        });
+      } else {
+        showToast(result.error?.message || `Unable to ${isRefund ? "refund" : "reject"} payment.`, "error");
+      }
+    };
+
   if (d.branchCreate) {
     openBranchForm();
     return;
@@ -2035,7 +2241,7 @@ document.querySelector("main").addEventListener("click", async (e) => {
         "Couldn't load your account. Check the Firebase config and sign in.";
     }
   }
-});
+}});
 
 dialog.addEventListener("click", async (e) => {
   if (e.target.closest("[data-close]")) {
@@ -2092,6 +2298,8 @@ view.addEventListener("input", (e) => {
         limit: ordersController.getState().limit,
         offset: 0,
       });
+    } else if (route() === "payments") {
+      return;
     } else {
       draw();
     }
@@ -2106,6 +2314,22 @@ view.addEventListener("input", (e) => {
 });
 
 view.addEventListener("change", async (e) => {
+  if (e.target.id === "filter") {
+    filter = e.target.value;
+    if (route() === "payments") {
+      await paymentsController.load({
+        branchId: selectedBranchId,
+        restaurantId: selectedRestaurantId,
+        accessibleBranches,
+        memberships: dashboardMemberships,
+        status: filter,
+        limit: 20,
+        offset: 0,
+      });
+      return;
+    }
+  }
+
   if (e.target.id === "dashboard-restaurant") {
     await loadRestaurantScope(e.target.value);
     return;
@@ -2191,6 +2415,19 @@ view.addEventListener("change", async (e) => {
       offset: 0,
     });
 
+    return;
+  }
+
+  if (route() === "payments") {
+    await paymentsController.load({
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      memberships: dashboardMemberships,
+      status: filter,
+      limit: 20,
+      offset: 0,
+    });
     return;
   }
 
@@ -2299,6 +2536,21 @@ async function initializeAdmin() {
   dashboardMemberships = memberships;
   dashboardRestaurants = getDashboardRestaurants(memberships);
 
+  dashboardAuthUnsubscribe?.();
+  dashboardAuthUnsubscribe = subscribeToDashboardIdentity(authState, uid, () => {
+    dashboardAuthUnsubscribe?.();
+    dashboardAuthUnsubscribe = null;
+    scopeRequestSequence += 1;
+    dashboardUid = "";
+    dashboardMemberships = [];
+    dashboardRestaurants = [];
+    accessibleBranches = [];
+    selectedRestaurantId = "";
+    selectedBranchId = "";
+    paymentsController.clear();
+    location.reload();
+  });
+
   if (!dashboardRestaurants.length) {
     view.innerHTML = `
       <section class="card pad">
@@ -2313,17 +2565,10 @@ async function initializeAdmin() {
   authState.set({ profile, memberships });
 
   const savedScope = readDashboardScope(uid);
-
-  const initialRestaurantId = dashboardRestaurants.some(
-    (restaurant) => restaurant.id === savedScope?.restaurantId,
-  )
-    ? savedScope.restaurantId
-    : dashboardRestaurants.find((restaurant) =>
-      hasRestaurantWideAdminMembership(
-        dashboardMemberships,
-        restaurant.id,
-      ),
-    )?.id ?? dashboardRestaurants[0].id;
+  const initialRestaurantId = getInitialDashboardRestaurantId(
+    dashboardMemberships,
+    savedScope,
+  );
 
   const scopeLoaded = await loadRestaurantScope(
     initialRestaurantId,

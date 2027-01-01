@@ -1094,6 +1094,48 @@ dialog {
   font-size: 18px;
   flex-shrink: 0;
 }
+#checkout-root .checkout-payment-methods {
+  border: 0;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+#checkout-root .checkout-payment-methods legend {
+  margin-bottom: var(--space-2);
+  font-family: var(--font-heading);
+  font-weight: 600;
+  color: var(--color-charcoal);
+}
+#checkout-root .checkout-payment-option {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-white);
+  cursor: pointer;
+}
+#checkout-root .checkout-payment-option input {
+  margin-top: 3px;
+}
+#checkout-root .checkout-payment-option span {
+  display: grid;
+  gap: 2px;
+}
+#checkout-root .checkout-payment-option small {
+  color: var(--color-muted);
+  line-height: 1.4;
+}
+#checkout-root .checkout-aba-qr {
+  width: min(220px, 100%);
+  height: auto;
+  justify-self: center;
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+}
 #menu-grid,
 #popular-grid,
 #featured-grid {

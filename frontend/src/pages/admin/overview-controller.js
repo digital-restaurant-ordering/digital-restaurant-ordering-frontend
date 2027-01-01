@@ -639,7 +639,7 @@ export function renderOverviewHtml(
 }
 
 export function getDataBadgeText(routeName, viewState) {
-  if (routeName !== "overview" && routeName !== "orders") {
+  if (routeName !== "overview" && routeName !== "orders" && routeName !== "payments") {
     return "Demo data";
   }
 

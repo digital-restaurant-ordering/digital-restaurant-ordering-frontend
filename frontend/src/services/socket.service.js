@@ -6,6 +6,7 @@ let socket = null;
 let clientReady = null;
 const listeners = new Map();
 const joinedBranches = new Map();
+const joinedOrders = new Map();
 
 function loadClient() {
   if (typeof window.io === "function") return Promise.resolve(window.io);
@@ -46,6 +47,9 @@ export async function connectSocket(getToken) {
     socket.on("connect", () => {
       joinedBranches.forEach((restaurantId, branchId) => {
         emitWithAck("branch:join", { branchId, restaurantId });
+      });
+      joinedOrders.forEach((orderId) => {
+        emitWithAck("order:join", { orderId });
       });
     });
     socket.connect();
@@ -90,8 +94,22 @@ export async function leaveBranchRoom(branchId) {
   await emitWithAck("branch:leave", { branchId });
 }
 
+export async function joinOrderRoom(orderId) {
+  if (typeof orderId !== "string" || !orderId) return false;
+  joinedOrders.set(orderId, true);
+  const result = await emitWithAck("order:join", { orderId });
+  return result?.success === true;
+}
+
+export async function leaveOrderRoom(orderId) {
+  if (!orderId || !joinedOrders.has(orderId)) return;
+  joinedOrders.delete(orderId);
+  await emitWithAck("order:leave", { orderId });
+}
+
 export function disconnectSocket() {
   joinedBranches.clear();
+  joinedOrders.clear();
   socket?.disconnect();
   socket = null;
 }

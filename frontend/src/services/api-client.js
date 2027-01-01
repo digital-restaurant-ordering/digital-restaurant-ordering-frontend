@@ -1,14 +1,29 @@
 const fail = (status, message, details = null) => ({ ok: false, status, data: null, error: { message, status, details } });
 
-export function createApiClient({ baseUrl, getToken, fetchImpl = (...args) => fetch(...args) }) {
-  async function request(path, { method = "GET", body, auth = true, signal } = {}) {
+export function createApiClient({
+  baseUrl,
+  getToken,
+  getCurrentUid = () => null,
+  fetchImpl = (...args) => fetch(...args),
+}) {
+  async function request(path, { method = "GET", body, auth = true, signal, expectedUid } = {}) {
     const headers = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
 
     if (auth) {
+      const identityChanged = () => fail(409,
+        "The signed-in account changed. Continue checkout with the account that owns this order.");
+      if (expectedUid !== undefined && (!expectedUid || getCurrentUid() !== expectedUid)) {
+        return identityChanged();
+      }
+
       let token;
-      try { token = await getToken(); }
-      catch { return fail(401, "You need to sign in to continue."); }
+      try { token = await getToken(expectedUid); }
+      catch {
+        if (expectedUid !== undefined && getCurrentUid() !== expectedUid) return identityChanged();
+        return fail(401, "You need to sign in to continue.");
+      }
+      if (expectedUid !== undefined && getCurrentUid() !== expectedUid) return identityChanged();
       if (!token) return fail(401, "You need to sign in to continue.");
       headers.Authorization = `Bearer ${token}`;
     }

@@ -6,6 +6,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { firebaseConfig, isFirebaseConfigured } from "../config/firebase-config.js";
 import { authState, setFirebaseUser } from "../state/auth.state.js";
+import { clearDashboardScope } from "../state/dashboard-scope.js";
 
 const app = isFirebaseConfigured ? initializeApp(firebaseConfig) : null;
 const auth = app ? getAuth(app) : null;
@@ -35,9 +36,17 @@ export function waitForAuthReady() {
   });
 }
 
-/** Fresh Firebase ID token for the protected API requests, or null when signed out. */
-export async function getIdToken() {
-  return auth?.currentUser ? auth.currentUser.getIdToken() : null;
+export function getCurrentFirebaseUid() {
+  return auth?.currentUser?.uid ?? null;
+}
+
+/** Fresh Firebase ID token for the protected API requests, or null when signed out or switched. */
+export async function getIdToken(expectedUid) {
+  const user = auth?.currentUser;
+  if (!user || (expectedUid !== undefined && user.uid !== expectedUid)) return null;
+  const token = await user.getIdToken();
+  if (expectedUid !== undefined && auth?.currentUser?.uid !== expectedUid) return null;
+  return token;
 }
 
 export async function loginWithEmail(email, password, remember) {
@@ -72,6 +81,7 @@ function requireAuth() {
 
 export async function logout() {
   if (auth) await signOut(auth);
+  clearDashboardScope();
   setFirebaseUser(null);
 }
 

@@ -1093,6 +1093,26 @@ pre {
     line-height: 1.2;
 }
 
+.payments-card td small {
+    display: block;
+    margin-top: 4px;
+    font-size: 11.5px;
+    overflow-wrap: anywhere;
+}
+
+.payments-card .admin-action-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.admin-pagination {
+    justify-content: flex-end;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3);
+}
+
 /* Semantic Status Badges */
 .admin .badge--paid,
 .admin .badge--Paid,

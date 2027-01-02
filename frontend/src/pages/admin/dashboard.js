@@ -26,6 +26,7 @@ import {
   renderOrdersHtml,
 } from "./orders-controller.js";
 import { paymentService } from "../../services/payment.service.js";
+import { addStaff, deactivateStaff, listStaff, updateStaff } from "../../services/staff.service.js";
 import {
   createPaymentsController,
   renderPaymentsHtml,
@@ -214,6 +215,10 @@ let tableManagementStatus = "unavailable";
 let tableRecords = [];
 let staffManagementStatus = "unavailable";
 let staffRecords = [];
+let staffLoadError = "";
+let staffLoadSequence = 0;
+let staffDialogTrigger = null;
+let staffDialogMembershipId = "";
 let dashboardMemberships = [];
 
 let selectedRestaurantId = "";
@@ -562,7 +567,7 @@ function updateDataBadge() {
   }
 
   if (currentRoute === "staff") {
-    badgeEl.textContent = "Staff API unavailable";
+    badgeEl.textContent = staffManagementStatus === "error" ? "Staff API error" : "Staff API";
     return;
   }
 
@@ -604,14 +609,61 @@ function renderStaffManagementBody() {
   body.innerHTML = renderStaffManagementHtml({
     status: staffManagementStatus,
     staffMembers: staffRecords.filter(matches),
+    errorMessage: staffLoadError,
     restaurantId: selectedRestaurantId,
     restaurantName: restaurant?.name || "",
     branchId: branch?.id || "",
     branchName: branch?.name || "",
     branches: accessibleBranches,
-    canManageStaff: hasRestaurantWideAdminMembership(dashboardMemberships, selectedRestaurantId),
+    canManageStaff: staffManagerScope().canManage,
     query,
   });
+}
+
+function staffManagerScope() {
+  const memberships = dashboardMemberships.filter((entry) => entry.status === "active" && entry.restaurant_id === selectedRestaurantId);
+  const isAdmin = memberships.some((entry) => String(entry.role).toLowerCase() === "admin" && entry.branch_id === null);
+  const managerBranchIds = [...new Set(memberships.filter((entry) => String(entry.role).toLowerCase() === "manager" && entry.branch_id).map((entry) => String(entry.branch_id)))];
+  return { canManage: isAdmin || managerBranchIds.length > 0, isAdmin, branches: isAdmin ? accessibleBranches : accessibleBranches.filter((entry) => managerBranchIds.includes(String(entry.id))) };
+}
+
+function staffErrorMessage(result, action = "load") {
+  const status = result?.status ?? 0;
+  const message = result?.error?.message || "The request could not be completed.";
+  const hint = status === 400 ? "Check the entered staff details and try again."
+    : status === 403 ? "You may not have permission, or the person’s Firebase email may be unverified or different from their account email."
+      : status === 404 ? (action === "add" ? "No account was found with this email. They must register first." : "This membership no longer exists. Reload the staff list.")
+        : status === 409 ? "This may be a duplicate membership, or the last active restaurant-wide Admin cannot be removed or changed."
+          : status === 0 ? "Check your network connection, then retry."
+            : "Please try again.";
+  return `${message} ${hint}`;
+}
+
+async function loadStaff() {
+  const sequence = ++staffLoadSequence;
+  staffManagementStatus = "loading";
+  renderStaffManagementBody();
+  try {
+    const result = await listStaff(selectedRestaurantId);
+    if (sequence !== staffLoadSequence || route() !== "staff") return;
+    if (result.status === 401) { location.replace(ROUTES.login); return; }
+    if (!result.ok || result.data?.success !== true || !Array.isArray(result.data.staff)) {
+      staffManagementStatus = "error";
+      staffRecords = [];
+      staffLoadError = staffErrorMessage(result);
+    } else {
+      staffRecords = result.data.staff;
+      staffManagementStatus = staffRecords.length ? "ready" : "empty";
+      staffLoadError = "";
+    }
+  } catch (error) {
+    if (sequence !== staffLoadSequence) return;
+    staffManagementStatus = "error";
+    staffRecords = [];
+    staffLoadError = `${error?.message || "Staff could not be loaded."} Check your connection, then retry.`;
+  } finally {
+    if (sequence === staffLoadSequence && route() === "staff") renderStaffManagementBody();
+  }
 }
 
 function loadMenuManagement() {
@@ -942,111 +994,76 @@ function openMenuManagementForm(item = null) {
 }
 
 function openStaffForm(staffMember = null) {
-  const canManageStaff = hasRestaurantWideAdminMembership(
-    dashboardMemberships,
-    selectedRestaurantId,
-  );
-  const branch = accessibleBranches.find((entry) => entry.id === selectedBranchId);
-  const staffMembersAvailable = ["ready", "empty"].includes(staffManagementStatus);
-  if (!canManageStaff || !branch) return;
-  if (staffMember && !staffRecords.some((entry) => String(entry.id) === String(staffMember.id))) return;
-  if (staffMember && String(staffMember.restaurantId) !== String(selectedRestaurantId)) return;
-  if (staffMember?.branchId && String(staffMember.branchId) !== String(branch.id)) return;
-  if (staffMember && !staffMember.branchId && String(staffMember.role).toLowerCase() !== "admin") return;
-
-  dialog.classList.add("staff-management-dialog");
-  dialog.innerHTML = renderStaffFormHtml({
-    staffMember,
-    restaurantName: dashboardRestaurants.find((entry) => entry.id === selectedRestaurantId)?.name || "",
-    branchName: branch.name,
-    branches: accessibleBranches,
-    selectedBranchId: branch.id,
-    staffMembers: staffRecords,
-    staffMembersAvailable,
-  });
-  dialog.showModal();
-
-  const form = $("staff-management-form");
-  const nameInput = $("staff-name");
-  const emailInput = $("staff-email");
-  const roleInput = $("staff-role");
-  const branchInput = $("staff-branch");
-  const fields = [
-    [nameInput, "staff-name-error", "name"],
-    [emailInput, "staff-email-error", "email"],
-    [roleInput, "staff-role-error", "role"],
-    [branchInput, "staff-branch-error", "branchId"],
-  ];
-  const lastAdminError = $("staff-last-admin-error");
-  const status = $("staff-form-status");
-
-  const validate = () => {
-    const errors = validateStaffForm({
-      name: nameInput.value,
-      email: emailInput.value,
-      role: roleInput.value,
-      branchId: branchInput.value,
-      accessibleBranches,
-      staffMembers: staffRecords,
-      staffMembersAvailable,
-      editingStaffId: staffMember?.id || "",
-    });
-    fields.forEach(([input, errorId, key]) => {
-      const error = errors[key] || "";
-      $(errorId).textContent = error;
-      input.classList.toggle("is-invalid", Boolean(error));
-      input.setAttribute("aria-invalid", String(Boolean(error)));
-    });
-    lastAdminError.textContent = errors.lastAdmin || "";
-    return Object.keys(errors).length === 0;
+  const scope = staffManagerScope();
+  if (!scope.canManage) return;
+  if (staffMember && (!staffRecords.some((entry) => String(entry.membership_id) === String(staffMember.membership_id))
+    || (!scope.isAdmin && (!staffMember.branch_id || !scope.branches.some((entry) => String(entry.id) === String(staffMember.branch_id)))))) return;
+  staffDialogTrigger = document.activeElement;
+  staffDialogMembershipId = staffMember?.membership_id || "";
+  const allowedRoles = scope.isAdmin ? ["admin", "manager", "cashier", "server", "cook", "driver"] : ["manager", "cashier", "server", "cook", "driver"];
+  const renderForm = (errorMessage = "") => {
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-labelledby", "staff-dialog-title");
+    dialog.classList.add("staff-management-dialog");
+    dialog.innerHTML = renderStaffFormHtml({ staffMember, branches: scope.branches, selectedBranchId, allowedRoles, errorMessage });
+    if (!dialog.open) dialog.showModal();
+    bindForm();
+    $("staff-role")?.focus();
   };
-
-  fields.forEach(([input]) => input.addEventListener("blur", validate));
-  roleInput.addEventListener("change", () => {
-    if (roleInput.value === "Admin") {
-      branchInput.value = "";
-    } else if (!branchInput.value) {
-      branchInput.value = branch.id;
-    }
-    validate();
-  });
-  form.addEventListener("input", () => {
-    if (fields.some(([input]) => input.getAttribute("aria-invalid") === "true")) validate();
-    status.textContent = "";
-  });
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (!validate()) {
-      status.textContent = "Correct the highlighted fields before continuing.";
-      status.setAttribute("role", "alert");
-      return;
-    }
-
-    status.setAttribute("role", "status");
-    status.textContent = "Details are valid. Staff changes cannot be submitted until a confirmed API is available.";
-  });
+  const bindForm = () => {
+    const form = $("staff-management-form");
+    const roleInput = $("staff-role");
+    const updateBranchControl = () => {
+      const wrap = $("staff-branch-wrap");
+      if (roleInput.value === "admin") { wrap.innerHTML = ""; return; }
+      const oldValue = $("staff-branch")?.value || staffMember?.branch_id || selectedBranchId;
+      wrap.innerHTML = `<label class="field" for="staff-branch">Branch<select class="input" id="staff-branch" required><option value="">Select a branch</option>${scope.branches.map((item) => `<option value="${h(item.id)}" ${String(item.id) === String(oldValue) ? "selected" : ""}>${h(item.name)}</option>`).join("")}</select><span id="staff-branch-error" class="field-error" aria-live="polite"></span></label>`;
+    };
+    roleInput.addEventListener("change", updateBranchControl);
+    form.addEventListener("input", () => { const status = $("staff-form-status"); if (status) status.textContent = ""; });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = $("staff-form-status");
+      const email = $("staff-email")?.value.trim() || staffMember?.email || "";
+      const nextRole = roleInput.value;
+      const branchId = nextRole === "admin" ? null : ($("staff-branch")?.value || "");
+      const errors = validateStaffForm({ email, role: nextRole, branchId: branchId || "", branches: scope.branches });
+      for (const [key, id] of [["email", "staff-email-error"], ["role", "staff-role-error"], ["branchId", "staff-branch-error"]]) {
+        const target = $(id); if (target) target.textContent = errors[key] || "";
+      }
+      if (Object.keys(errors).length) { status.textContent = "Correct the highlighted fields before continuing."; status.setAttribute("role", "alert"); return; }
+      const submit = form.querySelector('[type="submit"]'); submit.disabled = true;
+      try {
+        let result;
+        if (!staffMember) result = await addStaff(selectedRestaurantId, { email, role: nextRole, branch_id: branchId });
+        else {
+          const patch = {};
+          if (nextRole !== staffMember.role) patch.role = nextRole;
+          if (branchId !== staffMember.branch_id) patch.branch_id = branchId;
+          if (!Object.keys(patch).length) { dialog.close(); return; }
+          result = await updateStaff(selectedRestaurantId, staffMember.membership_id, patch);
+        }
+        if (result.status === 401) { location.replace(ROUTES.login); return; }
+        if (!result.ok) { status.textContent = staffErrorMessage(result, staffMember ? "update" : "add"); status.setAttribute("role", "alert"); return; }
+        dialog.close(); showToast(staffMember ? "Staff member updated." : "Staff member added."); await loadStaff();
+      } catch (error) { status.textContent = `${error?.message || "The request failed."} Check your connection, then retry.`; status.setAttribute("role", "alert"); }
+      finally { if (submit.isConnected) submit.disabled = false; }
+    });
+  };
+  renderForm();
 }
 
 function openStaffDeactivation(staffMember) {
-  const canManageStaff = hasRestaurantWideAdminMembership(
-    dashboardMemberships,
-    selectedRestaurantId,
-  );
-  const branch = accessibleBranches.find((entry) => entry.id === selectedBranchId);
-  if (!canManageStaff || !branch) return;
-  if (!staffRecords.some((entry) => String(entry.id) === String(staffMember.id))) return;
-  if (String(staffMember.restaurantId) !== String(selectedRestaurantId)) return;
-  if (staffMember.branchId && String(staffMember.branchId) !== String(branch.id)) return;
-  if (!staffMember.branchId && String(staffMember.role).toLowerCase() !== "admin") return;
-
-  const staffMembersAvailable = ["ready", "empty"].includes(staffManagementStatus);
+  const scope = staffManagerScope();
+  if (!scope.canManage || (!scope.isAdmin && (!staffMember.branch_id || !scope.branches.some((entry) => String(entry.id) === String(staffMember.branch_id))))) return;
+  staffDialogTrigger = document.activeElement;
+  staffDialogMembershipId = staffMember.membership_id;
+  dialog.setAttribute("role", "dialog"); dialog.setAttribute("aria-modal", "true"); dialog.setAttribute("aria-labelledby", "staff-dialog-title");
   dialog.classList.add("staff-management-dialog");
-  dialog.innerHTML = renderStaffDeactivationHtml({
-    staffMember,
-    staffMembers: staffRecords,
-    staffMembersAvailable,
-  });
+  dialog.innerHTML = renderStaffDeactivationHtml({ staffMember });
   dialog.showModal();
+  dialog.querySelector("[data-close]")?.focus();
 }
 
 async function crud(name) {
@@ -1162,6 +1179,7 @@ async function draw() {
 
     if (name === "staff") {
       renderStaffManagementBody();
+      await loadStaff();
       return;
     }
 
@@ -1335,7 +1353,7 @@ async function render() {
   }
 
   if (name === "staff") {
-    await draw();
+    await loadStaff();
     return;
   }
 
@@ -2122,7 +2140,7 @@ document.querySelector("main").addEventListener("click", async (e) => {
 
   if (d.staffEdit) {
     const staffMember = staffRecords.find(
-      (entry) => String(entry.id) === d.staffEdit,
+      (entry) => String(entry.membership_id) === d.staffEdit,
     );
     if (staffMember) openStaffForm(staffMember);
     return;
@@ -2130,9 +2148,24 @@ document.querySelector("main").addEventListener("click", async (e) => {
 
   if (d.staffDeactivate) {
     const staffMember = staffRecords.find(
-      (entry) => String(entry.id) === d.staffDeactivate,
+      (entry) => String(entry.membership_id) === d.staffDeactivate,
     );
     if (staffMember) openStaffDeactivation(staffMember);
+    return;
+  }
+
+  if (d.staffRetry) { await loadStaff(); return; }
+  if (d.staffReactivate) {
+    const member = staffRecords.find((entry) => String(entry.membership_id) === d.staffReactivate);
+    const scope = staffManagerScope();
+    if (!member || !scope.canManage || (!scope.isAdmin && (!member.branch_id || !scope.branches.some((branch) => String(branch.id) === String(member.branch_id))))) return;
+    const button = e.target.closest("button"); button.disabled = true;
+    try {
+      const result = await updateStaff(selectedRestaurantId, member.membership_id, { status: "active" });
+      if (result.status === 401) { location.replace(ROUTES.login); return; }
+      if (!result.ok) { showToast(staffErrorMessage(result, "update"), "error"); return; }
+      showToast("Staff member reactivated."); await loadStaff();
+    } finally { if (button.isConnected) button.disabled = false; }
     return;
   }
 
@@ -2260,6 +2293,27 @@ dialog.addEventListener("click", async (e) => {
     return;
   }
 
+  if (e.target.closest("[data-staff-confirm-deactivate]")) {
+    const member = staffRecords.find((entry) => String(entry.membership_id) === String(staffDialogMembershipId));
+    const button = e.target.closest("button");
+    if (!member || !button) return;
+    button.disabled = true;
+    try {
+      const result = await deactivateStaff(selectedRestaurantId, member.membership_id);
+      if (result.status === 401) { location.replace(ROUTES.login); return; }
+      if (!result.ok) {
+        const status = dialog.querySelector('[role="status"]');
+        if (status) status.textContent = staffErrorMessage(result, "update");
+        return;
+      }
+      dialog.close(); showToast("Staff member deactivated."); await loadStaff();
+    } catch (error) {
+      const status = dialog.querySelector('[role="status"]');
+      if (status) status.textContent = `${error?.message || "The request failed."} Check your connection, then retry.`;
+    } finally { if (button.isConnected) button.disabled = false; }
+    return;
+  }
+
   const orderTransition = getOrderTransitionFromClick(e);
 
   if (orderTransition) {
@@ -2282,8 +2336,25 @@ dialog.addEventListener("close", () => {
   dialog.classList.remove("table-management-dialog");
   dialog.classList.remove("menu-management-dialog");
   dialog.classList.remove("staff-management-dialog");
+  dialog.removeAttribute("role");
+  dialog.removeAttribute("aria-modal");
+  dialog.removeAttribute("aria-labelledby");
+  if (staffDialogTrigger?.isConnected) staffDialogTrigger.focus();
+  staffDialogTrigger = null;
+  staffDialogMembershipId = "";
   orderDetailsController.clear();
   dialog.innerHTML = "";
+});
+
+dialog.addEventListener("keydown", (event) => {
+  if (!dialog.classList.contains("staff-management-dialog")) return;
+  if (event.key === "Escape") { dialog.close(); return; }
+  if (event.key !== "Tab") return;
+  const items = [...dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')].filter((item) => item.offsetParent !== null);
+  if (!items.length) { event.preventDefault(); dialog.focus(); return; }
+  const first = items[0]; const last = items[items.length - 1];
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 });
 
 view.addEventListener("input", (e) => {

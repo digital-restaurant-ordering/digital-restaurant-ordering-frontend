@@ -399,6 +399,14 @@ progress.completed {
     min-height: 44px;
 }
 
+.staff-management .field { margin-block: var(--space-3); }
+.staff-management .badge--active { background: #e8f7ed; color: #176b35; }
+.staff-management .badge--inactive { background: #f1f1f1; color: #555; }
+.staff-skeleton { display: grid; gap: var(--space-2); padding: var(--space-2) 0; }
+.staff-skeleton span { display: block; height: 3.25rem; border-radius: var(--radius-md); background: linear-gradient(90deg, #eee 25%, #f7f7f7 50%, #eee 75%); background-size: 200% 100%; animation: staff-loading 1.2s ease-in-out infinite; }
+@keyframes staff-loading { to { background-position-x: -200%; } }
+@media (prefers-reduced-motion: reduce) { .staff-skeleton span { animation: none; } }
+
 .admin textarea.input {
     height: auto;
 }

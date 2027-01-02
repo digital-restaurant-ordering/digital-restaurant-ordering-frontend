@@ -11,7 +11,7 @@ export function readIdentityContext(profileResult, membershipResult) {
   return { profile, memberships };
 }
 
-export function getCustomerUser({ firebaseUser, profile } = {}) {
+export function getCustomerUser({ firebaseUser, profile, avatarUrl } = {}) {
   const email = [profile?.email, firebaseUser?.email]
     .find((value) => typeof value === "string" && value.trim())?.trim() || "";
   const displayName = [profile?.full_name, firebaseUser?.displayName]
@@ -21,7 +21,7 @@ export function getCustomerUser({ firebaseUser, profile } = {}) {
   const initialsSource = displayName.trim();
   const parts = initialsSource.split(/[\s@._-]+/).filter(Boolean);
   const initials = ((parts[0]?.[0] || "?") + (parts[1]?.[0] || "")).toUpperCase();
-  return { displayName, email, initials };
+  return { displayName, email, initials, avatarUrl: typeof avatarUrl === "string" ? avatarUrl : "" };
 }
 
 export function getCustomerRole({ memberships, profileStatus, membershipsStatus } = {}) {

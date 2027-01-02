@@ -58,6 +58,15 @@
               </a>
             </nav>
           </div>
+          <input id="account-avatar-file" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp" tabindex="-1" />
+          <div class="account-avatar-actions" id="account-avatar-actions" hidden>
+            <div class="account-avatar-action-buttons">
+              <button type="button" class="btn btn-primary btn-sm" id="account-avatar-save">Save photo</button>
+              <button type="button" class="btn btn-outline btn-sm" id="account-avatar-retry" hidden>Retry</button>
+              <button type="button" class="btn btn-outline btn-sm" id="account-avatar-cancel">Cancel</button>
+            </div>
+            <p class="account-avatar-status" id="account-avatar-status" role="status" aria-live="polite"></p>
+          </div>
           <button type="button" class="account-signout" id="account-signout" hidden>
             <span class="material-icons" aria-hidden="true">logout</span>Sign Out
           </button>

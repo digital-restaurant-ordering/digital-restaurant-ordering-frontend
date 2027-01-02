@@ -126,6 +126,89 @@
   font-size: 14px;
 }
 
+.account-avatar-change {
+  position: relative;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.account-avatar-change:disabled {
+  cursor: progress;
+}
+
+.account-camera-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: #fff;
+  background: var(--color-red);
+  border: 2px solid var(--color-white);
+  border-radius: 50%;
+}
+
+.account-camera-badge .material-icons {
+  font-size: 12px;
+}
+
+.account-avatar-actions {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.account-avatar-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-avatar-action-buttons .btn {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.account-avatar-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 16px;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.account-avatar-status.is-error {
+  color: var(--color-error);
+}
+
+.account-avatar-status.is-success {
+  color: var(--color-success);
+}
+
+.account-upload-spinner {
+  flex: 0 0 13px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: account-upload-spin 700ms linear infinite;
+}
+
+@keyframes account-upload-spin {
+  to { transform: rotate(360deg); }
+}
+
 .account-page-identity-details {
   display: flex;
   flex: 1 1 auto;
@@ -473,7 +556,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .account-page .account-skeleton,
-  .account-page .account-loaded {
+  .account-page .account-loaded,
+  .account-upload-spinner {
     animation: none;
   }
 }

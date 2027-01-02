@@ -16,11 +16,15 @@ test("customer navbar identity uses the profile name and falls back to the email
   assert.deepEqual(getCustomerUser({
     firebaseUser: { displayName: "Firebase Name", email: "pat@example.test" },
     profile: { full_name: "Pat Profile", email: "pat@example.test" },
-  }), { displayName: "Pat Profile", email: "pat@example.test", initials: "PP" });
+  }), { displayName: "Pat Profile", email: "pat@example.test", initials: "PP", avatarUrl: "" });
   assert.deepEqual(getCustomerUser({
     firebaseUser: { email: "pat.lee@example.test" },
     profile: null,
-  }), { displayName: "pat.lee", email: "pat.lee@example.test", initials: "PL" });
+  }), { displayName: "pat.lee", email: "pat.lee@example.test", initials: "PL", avatarUrl: "" });
+  assert.equal(getCustomerUser({
+    firebaseUser: { uid: "user-a", email: "pat@example.test" },
+    avatarUrl: "data:image/jpeg;base64,AA==",
+  }).avatarUrl, "data:image/jpeg;base64,AA==");
 });
 
 test("customer role is withheld until both resources succeed and uses only active memberships", () => {
@@ -36,9 +40,10 @@ test("customer role is withheld until both resources succeed and uses only activ
 
 test("switching Firebase accounts clears the previous user's profile and memberships", () => {
   setFirebaseUser({ uid: "user-a" });
-  authState.set({ profile: { id: "profile-a" }, memberships: [{ id: "membership-a" }] });
+  authState.set({ profile: { id: "profile-a" }, avatarUrl: "data:image/jpeg;base64,AA==", memberships: [{ id: "membership-a" }] });
   setFirebaseUser({ uid: "user-b" });
   assert.equal(authState.get().profile, null);
+  assert.equal(authState.get().avatarUrl, null);
   assert.deepEqual(authState.get().memberships, []);
   assert.equal(isCurrentFirebaseUser("user-a"), false);
   assert.equal(isCurrentFirebaseUser("user-b"), true);

@@ -9,4 +9,9 @@ export const userService = {
   getDashboardBranches: (restaurantId) => api.get(`/restaurants/${encodeURIComponent(restaurantId)}/branches`),
   // PATCH accepts full_name and/or phone.
   updateMe: (changes) => api.patch("/users/me", changes),
+  /** Placeholder until the backend avatar upload endpoint and request contract are confirmed. */
+  uploadAvatar(file) {
+    void file;
+    throw new Error("Avatar upload endpoint not configured yet");
+  },
 };

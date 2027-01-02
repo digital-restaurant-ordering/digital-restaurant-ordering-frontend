@@ -4,6 +4,7 @@ import { cartState, getCartCount } from "../../state/cart.state.js";
 import { userService } from "../../services/user.service.js";
 import { getCustomerRole, getCustomerUser } from "../../state/identity-context.js";
 import { escapeHtml } from "../../utils/validators.js";
+import { mountUserAvatarImage } from "../common/user-avatar.js";
 import { brandHtml } from "../common/brand.js";
 import { showToast } from "../common/toast.js";
 
@@ -115,12 +116,12 @@ function actionsHtml(state, path) {
   return `${cart}
     <div class="menu-wrap">
       <button class="avatar-btn" id="account-btn" aria-haspopup="true" aria-expanded="false" aria-label="Account menu for ${escapeHtml(user.displayName)}">
-        <span class="avatar">${escapeHtml(user.initials)}</span>
+        <span class="avatar"><span class="avatar-initials">${escapeHtml(user.initials)}</span></span>
         <span class="material-icons">expand_more</span>
       </button>
       <div class="dropdown account-dropdown" id="account-menu" aria-labelledby="account-btn" hidden>
         <div class="account-dropdown-summary">
-          <span class="avatar">${escapeHtml(user.initials)}</span>
+          <span class="avatar"><span class="avatar-initials">${escapeHtml(user.initials)}</span></span>
           <div class="account-dropdown-details">
             <span class="account-name" title="${escapeHtml(user.displayName)}">${escapeHtml(user.displayName)}</span>
             <span class="account-email" title="${escapeHtml(user.email)}">${escapeHtml(user.email)}</span>
@@ -151,6 +152,10 @@ export function renderNavbar(root) {
         <button class="nav-toggle" id="nav-toggle" aria-label="Toggle menu" aria-expanded="false"><span class="material-icons">menu</span></button>
       </div>
     </header>`;
+    const user = getCustomerUser(authState.get());
+    root.querySelectorAll(".avatar").forEach((avatar) => {
+      mountUserAvatarImage(avatar, user.avatarUrl, user.displayName);
+    });
     bind();
     updateNavbarRoute(path);
   };

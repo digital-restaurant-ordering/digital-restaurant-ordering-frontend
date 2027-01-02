@@ -6,6 +6,7 @@ import { createStore } from "./app.state.js";
 export const authState = createStore({
   firebaseUser: null,
   profile: null,
+  avatarUrl: null,
   memberships: [],
   profileStatus: "idle",
   membershipsStatus: "idle",
@@ -19,6 +20,7 @@ export function setFirebaseUser(firebaseUser) {
   authState.set({
     firebaseUser,
     profile: changed ? null : current.profile,
+    avatarUrl: changed ? null : current.avatarUrl,
     memberships: changed ? [] : current.memberships,
     profileStatus: changed ? "idle" : current.profileStatus,
     membershipsStatus: changed ? "idle" : current.membershipsStatus,

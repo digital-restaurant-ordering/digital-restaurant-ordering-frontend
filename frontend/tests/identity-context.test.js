@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { authState, isCurrentFirebaseUser, setFirebaseUser } from "../src/state/auth.state.js";
-import { getDashboardRestaurants, getInitialDashboardRestaurantId, hasDashboardMembership, hasRestaurantWideAdminMembership, hasUnscopedManagerMembership, readDashboardBranches, readIdentityContext } from "../src/state/identity-context.js";
+import { getCustomerRole, getCustomerUser, getDashboardRestaurants, getInitialDashboardRestaurantId, hasDashboardMembership, hasRestaurantWideAdminMembership, hasUnscopedManagerMembership, readDashboardBranches, readIdentityContext } from "../src/state/identity-context.js";
 
 test("parses the user and memberships from their separate API response envelopes", () => {
   const user = { id: "db-user", full_name: "Pat" };
@@ -10,6 +10,28 @@ test("parses the user and memberships from their separate API response envelopes
     { ok: true, data: { success: true, user } },
     { ok: true, data: { success: true, memberships } },
   ), { profile: user, memberships });
+});
+
+test("customer navbar identity uses the profile name and falls back to the email local part", () => {
+  assert.deepEqual(getCustomerUser({
+    firebaseUser: { displayName: "Firebase Name", email: "pat@example.test" },
+    profile: { full_name: "Pat Profile", email: "pat@example.test" },
+  }), { displayName: "Pat Profile", email: "pat@example.test", initials: "PP" });
+  assert.deepEqual(getCustomerUser({
+    firebaseUser: { email: "pat.lee@example.test" },
+    profile: null,
+  }), { displayName: "pat.lee", email: "pat.lee@example.test", initials: "PL" });
+});
+
+test("customer role is withheld until both resources succeed and uses only active memberships", () => {
+  const memberships = [
+    { role: "server", status: "inactive" },
+    { role: "manager", status: "active" },
+  ];
+  assert.equal(getCustomerRole({ memberships, profileStatus: "loading", membershipsStatus: "success" }), null);
+  assert.equal(getCustomerRole({ memberships, profileStatus: "success", membershipsStatus: "error" }), null);
+  assert.equal(getCustomerRole({ memberships, profileStatus: "success", membershipsStatus: "success" }), "Manager");
+  assert.equal(getCustomerRole({ memberships: [], profileStatus: "success", membershipsStatus: "success" }), "Customer");
 });
 
 test("switching Firebase accounts clears the previous user's profile and memberships", () => {

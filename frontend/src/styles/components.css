@@ -400,6 +400,112 @@
   background: var(--color-warm-gray);
 }
 
+.account-dropdown {
+  width: min(300px, calc(100vw - 24px));
+  padding: var(--space-3);
+  transform: translateY(0);
+  opacity: 1;
+  transition: opacity var(--transition), transform var(--transition);
+}
+
+.account-dropdown.is-closing {
+  transform: translateY(-4px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.account-dropdown-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.account-dropdown-summary .avatar {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+}
+
+.account-dropdown-details {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.account-name,
+.account-email {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-name {
+  color: var(--color-charcoal);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.account-email {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.account-role-badge,
+.account-role-skeleton {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.account-role-badge {
+  color: var(--color-red);
+  background: var(--color-red-soft);
+}
+
+.account-role-skeleton {
+  width: 68px;
+  background: var(--color-warm-gray);
+  animation: account-role-pulse 1.2s ease-in-out infinite alternate;
+}
+
+.account-dropdown-divider {
+  height: 1px;
+  margin: var(--space-2) 0;
+  background: var(--color-border);
+}
+
+.dropdown a.account-link {
+  color: var(--color-charcoal);
+}
+
+.dropdown a.account-link .material-icons {
+  color: var(--color-muted);
+}
+
+@keyframes account-role-pulse {
+  to { opacity: 0.55; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-dropdown,
+  .account-role-skeleton {
+    animation: none;
+    transition: none;
+  }
+}
+
 .nav-toggle {
   display: none;
   width: 40px;

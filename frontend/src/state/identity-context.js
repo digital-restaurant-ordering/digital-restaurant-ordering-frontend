@@ -11,6 +11,28 @@ export function readIdentityContext(profileResult, membershipResult) {
   return { profile, memberships };
 }
 
+export function getCustomerUser({ firebaseUser, profile } = {}) {
+  const email = [profile?.email, firebaseUser?.email]
+    .find((value) => typeof value === "string" && value.trim())?.trim() || "";
+  const displayName = [profile?.full_name, firebaseUser?.displayName]
+    .find((value) => typeof value === "string" && value.trim())?.trim()
+    || email.split("@")[0]
+    || "Customer";
+  const initialsSource = displayName.trim();
+  const parts = initialsSource.split(/[\s@._-]+/).filter(Boolean);
+  const initials = ((parts[0]?.[0] || "?") + (parts[1]?.[0] || "")).toUpperCase();
+  return { displayName, email, initials };
+}
+
+export function getCustomerRole({ memberships, profileStatus, membershipsStatus } = {}) {
+  if (profileStatus !== "success" || membershipsStatus !== "success") return null;
+  if (!Array.isArray(memberships)) return null;
+  const activeMembership = memberships.find((membership) => membership?.status === "active");
+  if (!activeMembership) return "Customer";
+  if (typeof activeMembership.role !== "string" || !activeMembership.role.trim()) return null;
+  return activeMembership.role.trim().replace(/(^|[\s_-])\w/g, (letter) => letter.toUpperCase());
+}
+
 /** Dashboard entry requires a restaurant-wide Admin or branch-assigned Manager membership. */
 export function hasDashboardMembership(memberships) {
   return Array.isArray(memberships) && memberships.some((membership) => {

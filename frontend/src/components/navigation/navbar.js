@@ -1,11 +1,11 @@
 import { ROUTES } from "../../config/app-config.js";
-import { authState } from "../../state/auth.state.js";
+import { authState, isCurrentFirebaseUser } from "../../state/auth.state.js";
 import { cartState, getCartCount } from "../../state/cart.state.js";
-import { logout } from "../../services/auth.service.js";
+import { userService } from "../../services/user.service.js";
+import { getCustomerRole, getCustomerUser } from "../../state/identity-context.js";
 import { escapeHtml } from "../../utils/validators.js";
 import { brandHtml } from "../common/brand.js";
 import { showToast } from "../common/toast.js";
-import { accountLinksHtml } from "./account-links.js";
 
 const LINKS = [
   { label: "Home", href: ROUTES.home },
@@ -15,6 +15,8 @@ const LINKS = [
 ];
 const HOME_PAGE_ALIAS = new URL("../../pages/customer/home.html", import.meta.url).pathname;
 let navbarRoot = null;
+let closeAccountMenu = () => {};
+let identityRequestUid = null;
 
 function normalizedPath(path) {
   const resolved = path.endsWith("/") ? `${path}index.html` : path;
@@ -26,6 +28,7 @@ export function updateNavbarRoute(path = location.pathname) {
   const currentPath = normalizedPath(path);
   navbarRoot.querySelector(".navbar")?.classList.remove("is-open");
   navbarRoot.querySelector("#nav-toggle")?.setAttribute("aria-expanded", "false");
+  closeAccountMenu();
 
   navbarRoot.querySelectorAll(".nav-link").forEach((link) => {
     const active = new URL(link.href, location.href).pathname === currentPath;
@@ -41,15 +44,52 @@ export function updateNavbarRoute(path = location.pathname) {
     if (active) cartLink.setAttribute("aria-current", "page");
     else cartLink.removeAttribute("aria-current");
   }
+  const accountLink = navbarRoot.querySelector(".account-link");
+  if (accountLink) {
+    const active = currentPath === ROUTES.account;
+    if (active) accountLink.setAttribute("aria-current", "page");
+    else accountLink.removeAttribute("aria-current");
+  }
 }
 
-const initialsOf = (user) => {
-  const source = (user.displayName || user.email || "?").trim();
-  const parts = source.split(/[\s@.]+/).filter(Boolean);
-  return ((parts[0]?.[0] || "?") + (parts[1]?.[0] || "")).toUpperCase();
-};
+async function loadCustomerIdentity(uid) {
+  authState.set({ profileStatus: "loading", membershipsStatus: "loading" });
+  try {
+    const [profileResult, membershipResult] = await Promise.all([
+      userService.getMe(),
+      userService.getMemberships(),
+    ]);
+    if (!isCurrentFirebaseUser(uid)) return;
 
-function actionsHtml({ firebaseUser, ready }, path) {
+    const profile = profileResult?.ok && profileResult.data?.user
+      && typeof profileResult.data.user === "object"
+      ? profileResult.data.user
+      : null;
+    const memberships = membershipResult?.ok && Array.isArray(membershipResult.data?.memberships)
+      ? membershipResult.data.memberships
+      : null;
+    if (!profile) console.error("Could not load the customer profile.", profileResult?.error);
+    if (!memberships) console.error("Could not load customer memberships.", membershipResult?.error);
+    authState.set({
+      profile,
+      memberships: memberships || [],
+      profileStatus: profile ? "success" : "error",
+      membershipsStatus: memberships ? "success" : "error",
+    });
+  } catch (error) {
+    if (!isCurrentFirebaseUser(uid)) return;
+    console.error("Could not load customer identity.", error);
+    authState.set({
+      profile: null,
+      memberships: [],
+      profileStatus: "error",
+      membershipsStatus: "error",
+    });
+  }
+}
+
+function actionsHtml(state, path) {
+  const { firebaseUser, ready } = state;
   const count = getCartCount();
   const isCartPage = path === ROUTES.cart;
   const cart = `
@@ -64,22 +104,39 @@ function actionsHtml({ firebaseUser, ready }, path) {
       <a class="btn btn-outline" href="${ROUTES.login}">Login</a>
       <a class="btn btn-primary" href="${ROUTES.register}">Sign Up</a>`;
   }
+  const user = getCustomerUser(state);
+  const role = getCustomerRole(state);
+  const identityFailed = state.profileStatus === "error" || state.membershipsStatus === "error";
+  const roleHtml = identityFailed
+    ? ""
+    : role
+      ? `<span class="account-role-badge">${escapeHtml(role)}</span>`
+      : '<span class="account-role-skeleton" aria-hidden="true"></span>';
   return `${cart}
     <div class="menu-wrap">
-      <button class="avatar-btn" id="account-btn" aria-haspopup="true" aria-expanded="false" aria-label="Account menu">
-        <span class="avatar">${escapeHtml(initialsOf(firebaseUser))}</span>
+      <button class="avatar-btn" id="account-btn" aria-haspopup="true" aria-expanded="false" aria-label="Account menu for ${escapeHtml(user.displayName)}">
+        <span class="avatar">${escapeHtml(user.initials)}</span>
         <span class="material-icons">expand_more</span>
       </button>
-      <div class="dropdown" id="account-menu" hidden>
-        ${accountLinksHtml()}
-        <button type="button" id="logout-btn"><span class="material-icons">logout</span>Sign Out</button>
+      <div class="dropdown account-dropdown" id="account-menu" aria-labelledby="account-btn" hidden>
+        <div class="account-dropdown-summary">
+          <span class="avatar">${escapeHtml(user.initials)}</span>
+          <div class="account-dropdown-details">
+            <span class="account-name" title="${escapeHtml(user.displayName)}">${escapeHtml(user.displayName)}</span>
+            <span class="account-email" title="${escapeHtml(user.email)}">${escapeHtml(user.email)}</span>
+            ${roleHtml}
+          </div>
+        </div>
+        <div class="account-dropdown-divider" role="separator"></div>
+        <a class="account-link" href="${ROUTES.account}"${path === ROUTES.account ? ' aria-current="page"' : ""}>
+          <span class="material-icons">person</span>My Account
+        </a>
       </div>
     </div>`;
 }
 
 export function renderNavbar(root) {
   navbarRoot = root;
-  let closeAccountMenu = () => {};
 
   const render = () => {
     const path = normalizedPath(location.pathname);
@@ -111,7 +168,7 @@ export function renderNavbar(root) {
     const menu = root.querySelector("#account-menu");
     if (btn) {
       let closeTimer;
-      const setAccountMenuOpen = (open) => {
+      const setAccountMenuOpen = (open, returnFocus = false) => {
         window.clearTimeout(closeTimer);
         btn.setAttribute("aria-expanded", String(open));
 
@@ -127,6 +184,7 @@ export function renderNavbar(root) {
           menu.hidden = true;
           menu.inert = false;
           menu.classList.remove("is-closing");
+          if (returnFocus) btn.focus();
           return;
         }
 
@@ -137,28 +195,37 @@ export function renderNavbar(root) {
           menu.hidden = true;
           menu.inert = false;
           menu.classList.remove("is-closing");
+          if (returnFocus) btn.focus();
         }, 300);
       };
 
-      closeAccountMenu = () => setAccountMenuOpen(false);
+      closeAccountMenu = (returnFocus = false) => setAccountMenuOpen(false, returnFocus);
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         setAccountMenuOpen(btn.getAttribute("aria-expanded") !== "true");
       });
-      root.querySelector("#logout-btn").addEventListener("click", async () => {
-        await logout();
-        showToast("You're signed out.");
-        location.href = ROUTES.home;
-      });
     }
   };
 
-  document.addEventListener("click", () => {
-    const menu = navbarRoot.querySelector("#account-menu");
-    if (menu) closeAccountMenu();
+  document.addEventListener("click", (event) => {
+    const menuWrap = navbarRoot?.querySelector(".menu-wrap");
+    if (menuWrap && !menuWrap.contains(event.target)) closeAccountMenu();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const menu = navbarRoot?.querySelector("#account-menu");
+    if (!menu || menu.hidden) return;
+    closeAccountMenu(true);
   });
 
-  authState.subscribe(render);
+  const handleAuthState = (state) => {
+    render();
+    const uid = state.ready ? state.firebaseUser?.uid || null : null;
+    if (uid === identityRequestUid) return;
+    identityRequestUid = uid;
+    if (uid) void loadCustomerIdentity(uid);
+  };
+  authState.subscribe(handleAuthState);
   cartState.subscribe(render);
-  render();
+  handleAuthState(authState.get());
 }

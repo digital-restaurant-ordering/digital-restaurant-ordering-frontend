@@ -3,7 +3,14 @@ import { createStore } from "./app.state.js";
 // firebaseUser: Firebase user object | null
 // profile: response data of GET /users/me (shape owned by the backend)
 // ready: true once Firebase has reported the initial auth state
-export const authState = createStore({ firebaseUser: null, profile: null, memberships: [], ready: false });
+export const authState = createStore({
+  firebaseUser: null,
+  profile: null,
+  memberships: [],
+  profileStatus: "idle",
+  membershipsStatus: "idle",
+  ready: false,
+});
 
 /** Replace Firebase identity and discard data loaded for a different account. */
 export function setFirebaseUser(firebaseUser) {
@@ -13,6 +20,8 @@ export function setFirebaseUser(firebaseUser) {
     firebaseUser,
     profile: changed ? null : current.profile,
     memberships: changed ? [] : current.memberships,
+    profileStatus: changed ? "idle" : current.profileStatus,
+    membershipsStatus: changed ? "idle" : current.membershipsStatus,
     ready: true,
   });
 }

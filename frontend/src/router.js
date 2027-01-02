@@ -14,6 +14,7 @@ const routes = new Map([
   [ROUTES.contact, { navPath: ROUTES.contact, load: () => import("./pages/customer/contact.js") }],
   [ROUTES.cart, { navPath: ROUTES.cart, load: () => import("./pages/customer/cart.js") }],
   [ROUTES.checkout, { navPath: ROUTES.cart, load: () => import("./pages/customer/checkout.js") }],
+  [ROUTES.account, { navPath: ROUTES.account, load: () => import("./pages/customer/account.js") }],
 ]);
 
 let pageCleanup = null;

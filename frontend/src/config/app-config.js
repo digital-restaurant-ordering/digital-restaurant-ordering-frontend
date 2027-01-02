@@ -14,6 +14,7 @@ export const ROUTES = Object.freeze({
   contact: "/src/pages/customer/contact.html",
   cart: "/src/pages/customer/cart.html",
   checkout: "/src/pages/customer/checkout.html",
+  account: "/src/pages/customer/account.html",
   login: "/src/pages/auth/login.html",
   register: "/src/pages/auth/register.html",
   kitchen: "/src/pages/kitchen/kitchen.html",

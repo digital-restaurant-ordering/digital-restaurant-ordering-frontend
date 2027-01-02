@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { APP_CONFIG, getRoute, LOGO_URL, ROUTES, asset } from "../src/config/app-config.js";
 import { PUBLIC_CONFIG } from "../public-config.js";
 import { firebaseConfig, isFirebaseConfigured } from "../src/config/firebase-config.js";
-import { accountLinksHtml } from "../src/components/navigation/account-links.js";
 import { restaurantCardHtml } from "../src/components/customer/restaurant-card.js";
 import { checkoutButtonHtml } from "../src/pages/customer/cart.js";
 import { NAV, pageHref } from "../src/components/admin/sidebar.js";
@@ -28,6 +27,7 @@ test("configured browser routes point to existing documents under the static roo
     about: "src/pages/customer/about.html",
     contact: "src/pages/customer/contact.html",
     cart: "src/pages/customer/cart.html",
+    account: "src/pages/customer/account.html",
     login: "src/pages/auth/login.html",
     register: "src/pages/auth/register.html",
     kitchen: "src/pages/kitchen/kitchen.html",
@@ -64,7 +64,7 @@ test("unavailable customer destinations are omitted instead of producing undefin
     assert.equal(getRoute(route), null);
   }
   assert.equal(getRoute("checkout"), "/src/pages/customer/checkout.html");
-  assert.equal(accountLinksHtml(), "");
+  assert.equal(getRoute("account"), "/src/pages/customer/account.html");
   const checkout = checkoutButtonHtml();
   assert.match(checkout, /\sdisabled\s/);
   assert.doesNotMatch(checkout, /undefined/);

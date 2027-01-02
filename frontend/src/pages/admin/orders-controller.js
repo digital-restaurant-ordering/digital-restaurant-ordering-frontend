@@ -62,6 +62,15 @@ export function getAllowedOrderTransitions(currentStatus, memberships = [], rest
   });
 }
 
+export function getOrderTransitionFromClick(event) {
+  const button = event?.target?.closest?.("[data-order-transition]");
+  if (!button) return null;
+  return {
+    orderId: button.dataset.orderTransition,
+    nextStatus: button.dataset.nextStatus,
+  };
+}
+
 export function createOrdersController({ fetchOrders, onStateChange, onUnauthenticated } = {}) {
   let requestSequence = 0;
   let activeController = null;

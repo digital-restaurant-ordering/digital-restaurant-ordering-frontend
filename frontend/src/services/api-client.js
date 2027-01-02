@@ -6,9 +6,9 @@ export function createApiClient({
   getCurrentUid = () => null,
   fetchImpl = (...args) => fetch(...args),
 }) {
-  async function request(path, { method = "GET", body, auth = true, signal, expectedUid } = {}) {
+  async function request(path, { method = "GET", body, auth = true, signal, expectedUid, multipart = false } = {}) {
     const headers = { Accept: "application/json" };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
 
     if (auth) {
       const identityChanged = () => fail(409,
@@ -32,7 +32,7 @@ export function createApiClient({
     try {
       response = await fetchImpl(`${baseUrl}${path}`, {
         method, headers, signal,
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body !== undefined ? (multipart ? body : JSON.stringify(body)) : undefined,
       });
     } catch (error) {
       if (error?.name === "AbortError" || signal?.aborted) {
@@ -54,6 +54,7 @@ export function createApiClient({
     get: (path, options) => request(path, { ...options, method: "GET" }),
     post: (path, body, options) => request(path, { ...options, method: "POST", body }),
     patch: (path, body, options) => request(path, { ...options, method: "PATCH", body }),
+    postMultipart: (path, body, options) => request(path, { ...options, method: "POST", body, multipart: true }),
     delete: (path, options) => request(path, { ...options, method: "DELETE" }),
   };
 }

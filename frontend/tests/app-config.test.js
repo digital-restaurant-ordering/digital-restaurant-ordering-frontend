@@ -28,6 +28,7 @@ test("configured browser routes point to existing documents under the static roo
     contact: "src/pages/customer/contact.html",
     cart: "src/pages/customer/cart.html",
     account: "src/pages/customer/account.html",
+    notifications: "src/pages/customer/notifications.html",
     login: "src/pages/auth/login.html",
     register: "src/pages/auth/register.html",
     kitchen: "src/pages/kitchen/kitchen.html",

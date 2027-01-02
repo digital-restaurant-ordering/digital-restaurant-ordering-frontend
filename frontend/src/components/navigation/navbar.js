@@ -13,6 +13,7 @@ const LINKS = [
   { label: "Menu", href: ROUTES.menu },
   { label: "About Us", href: ROUTES.about },
   { label: "Contact", href: ROUTES.contact },
+  { label: "Notifications", href: ROUTES.notifications },
 ];
 const HOME_PAGE_ALIAS = new URL("../../pages/customer/home.html", import.meta.url).pathname;
 let navbarRoot = null;

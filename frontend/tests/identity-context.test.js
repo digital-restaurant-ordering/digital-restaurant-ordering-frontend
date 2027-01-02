@@ -25,6 +25,10 @@ test("customer navbar identity uses the profile name and falls back to the email
     firebaseUser: { uid: "user-a", email: "pat@example.test" },
     avatarUrl: "data:image/jpeg;base64,AA==",
   }).avatarUrl, "data:image/jpeg;base64,AA==");
+  assert.equal(getCustomerUser({
+    firebaseUser: { uid: "user-a", email: "pat@example.test" },
+    profile: { avatar_url: "https://images.example.test/pat.jpg" },
+  }).avatarUrl, "https://images.example.test/pat.jpg");
 });
 
 test("customer role is withheld until both resources succeed and uses only active memberships", () => {

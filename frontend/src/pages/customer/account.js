@@ -5,10 +5,9 @@ import { getCustomerRole, getCustomerUser } from "../../state/identity-context.j
 import { logout } from "../../services/auth.service.js";
 import { userService } from "../../services/user.service.js";
 import { escapeHtml, validators } from "../../utils/validators.js";
+import { avatarFileValidationError } from "../../utils/avatar-validation.js";
 import { mountUserAvatarImage } from "../../components/common/user-avatar.js";
 
-const MAX_AVATAR_FILE_SIZE_BYTES = 2 * 1024 * 1024;
-const ALLOWED_AVATAR_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const AVATAR_EDGE_SIZE = 512;
 const AVATAR_QUALITY = 0.85;
 const TABS = [
@@ -48,6 +47,11 @@ function identitySkeletonHtml() {
     </div>`;
 }
 
+function profileFromAvatarResponse(data) {
+  if (data?.user && typeof data.user === "object") return data.user;
+  return data && typeof data === "object" && Object.prototype.hasOwnProperty.call(data, "avatar_url") ? data : null;
+}
+
 async function resizeAvatar(file) {
   const image = await createImageBitmap(file);
   try {
@@ -68,21 +72,6 @@ async function resizeAvatar(file) {
   }
 }
 
-function blobAsDataUrl(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener("load", () => {
-      if (typeof reader.result !== "string") {
-        reject(new Error("The updated photo couldn't be displayed."));
-        return;
-      }
-      resolve(reader.result);
-    }, { once: true });
-    reader.addEventListener("error", () => reject(new Error("The updated photo couldn't be displayed.")), { once: true });
-    reader.readAsDataURL(blob);
-  });
-}
-
 export function initialize() {
   const identityRoot = document.getElementById("account-sidebar-identity");
   const welcomeHeading = document.getElementById("account-welcome");
@@ -94,6 +83,7 @@ export function initialize() {
   const photoSaveButton = document.getElementById("account-avatar-save");
   const photoRetryButton = document.getElementById("account-avatar-retry");
   const photoCancelButton = document.getElementById("account-avatar-cancel");
+  const photoDeleteButton = document.getElementById("account-avatar-delete");
   const tabs = TABS.map(([panelId, tabId]) => ({
     panel: document.getElementById(panelId),
     tab: document.getElementById(tabId),
@@ -105,6 +95,7 @@ export function initialize() {
   let photoPreviewUrl = null;
   let resizedPhoto = null;
   let uploadingPhoto = false;
+  let deletingPhoto = false;
   let photoOwnerUid = null;
 
   const writeTabHash = (tab) => {
@@ -127,11 +118,64 @@ export function initialize() {
     }
   };
 
+  const deleteCurrentPhoto = async () => {
+    if (deletingPhoto || uploadingPhoto) return;
+    const uid = authState.get().firebaseUser?.uid;
+    if (!uid || !isCurrentFirebaseUser(uid)) return;
+
+    deletingPhoto = true;
+    photoActions.hidden = false;
+    photoSaveButton.hidden = true;
+    photoRetryButton.hidden = true;
+    photoCancelButton.hidden = true;
+    photoDeleteButton.hidden = true;
+    setPhotoControlsDisabled(true);
+    setPhotoStatus(" Removing photo…", "uploading");
+    try {
+      const result = await userService.deleteAvatar({ expectedUid: uid });
+      if (!result?.ok) {
+        throw new Error(result?.error?.message || "Your photo couldn't be removed. Please try again.");
+      }
+      const mutationProfile = profileFromAvatarResponse(result.data);
+      const profileResult = result.profileResult;
+      if (!isCurrentFirebaseUser(uid)) return;
+      const updatedProfile = profileResult?.ok
+        ? profileFromAvatarResponse(profileResult.data) || mutationProfile
+        : mutationProfile;
+      if (!updatedProfile) {
+        throw new Error(profileResult?.error?.message || "The updated profile could not be loaded.");
+      }
+      authState.set({
+        profile: { ...(authState.get().profile || {}), ...updatedProfile, avatar_url: null },
+        avatarUrl: null,
+      });
+      photoDeleteButton.hidden = true;
+      setPhotoStatus(
+        profileResult?.ok ? "Profile photo removed." : "Profile photo removed, but your profile could not be refreshed.",
+        "success",
+      );
+      showToast("Profile photo removed.", "success");
+    } catch (error) {
+      if (!isCurrentFirebaseUser(uid)) return;
+      photoDeleteButton.hidden = !getCustomerUser(authState.get()).avatarUrl;
+      setPhotoStatus(error?.message || "Your photo couldn't be removed. Please try again.", "error");
+    } finally {
+      deletingPhoto = false;
+      setPhotoControlsDisabled(false);
+    }
+  };
+
+  const syncCameraBadge = (hasPhoto) => {
+    const badge = identityRoot.querySelector(".account-camera-badge");
+    if (badge) badge.hidden = Boolean(hasPhoto);
+  };
+
   const restoreCurrentAvatar = () => {
     const avatar = identityRoot.querySelector(".account-avatar-circle");
     if (!avatar) return;
     const user = getCustomerUser(authState.get());
     mountUserAvatarImage(avatar, user.avatarUrl, user.displayName);
+    syncCameraBadge(Boolean(user.avatarUrl));
   };
 
   const clearPhotoSelection = () => {
@@ -141,10 +185,11 @@ export function initialize() {
     resizedPhoto = null;
     photoOwnerUid = null;
     photoPicker.value = "";
-    photoActions.hidden = true;
-    photoSaveButton.hidden = false;
+    photoActions.hidden = !getCustomerUser(authState.get()).avatarUrl;
+    photoSaveButton.hidden = true;
     photoRetryButton.hidden = true;
-    photoCancelButton.hidden = false;
+    photoCancelButton.hidden = true;
+    photoDeleteButton.hidden = !getCustomerUser(authState.get()).avatarUrl;
     setPhotoStatus("");
     restoreCurrentAvatar();
   };
@@ -162,6 +207,7 @@ export function initialize() {
     photoSaveButton.disabled = disabled;
     photoRetryButton.disabled = disabled;
     photoCancelButton.disabled = disabled;
+    photoDeleteButton.disabled = disabled;
     photoPicker.disabled = disabled;
     const changeButton = identityRoot.querySelector("#account-change-photo");
     if (changeButton) changeButton.disabled = disabled;
@@ -169,12 +215,9 @@ export function initialize() {
 
   const choosePhoto = (file) => {
     clearPhotoSelection();
-    if (!ALLOWED_AVATAR_TYPES.has(file.type)) {
-      showPhotoError("Choose a JPEG, PNG, or WebP image.");
-      return;
-    }
-    if (file.size > MAX_AVATAR_FILE_SIZE_BYTES) {
-      showPhotoError("That image is too large. Choose an image no larger than 2 MB.");
+    const validationError = avatarFileValidationError(file);
+    if (validationError) {
+      showPhotoError(validationError);
       return;
     }
     selectedPhoto = file;
@@ -184,10 +227,12 @@ export function initialize() {
     photoSaveButton.hidden = false;
     photoRetryButton.hidden = true;
     photoCancelButton.hidden = false;
+    photoDeleteButton.hidden = true;
     setPhotoStatus("Preview your photo, then choose Save photo.");
     const avatar = identityRoot.querySelector(".account-avatar-circle");
     const user = getCustomerUser(authState.get());
     if (avatar) mountUserAvatarImage(avatar, photoPreviewUrl, user.displayName);
+    syncCameraBadge(true);
   };
 
   const uploadSelectedPhoto = async () => {
@@ -208,12 +253,19 @@ export function initialize() {
       resizedPhoto = resizedPhoto || await resizeAvatar(selectedPhoto);
       if (!isCurrentFirebaseUser(uid)) return;
       const file = new File([resizedPhoto], "profile-photo.jpg", { type: "image/jpeg" });
-      const result = await userService.uploadAvatar(file);
+      const result = await userService.uploadAvatar(file, { expectedUid: uid });
       if (!result?.ok) {
         throw new Error(result?.error?.message || "Your photo couldn't be uploaded. Please try again.");
       }
-      const avatarDataUrl = await blobAsDataUrl(resizedPhoto);
+      const mutationProfile = profileFromAvatarResponse(result.data);
+      const profileResult = result.profileResult;
       if (!isCurrentFirebaseUser(uid)) return;
+      const updatedProfile = profileResult?.ok
+        ? profileFromAvatarResponse(profileResult.data) || mutationProfile
+        : mutationProfile;
+      if (typeof updatedProfile?.avatar_url !== "string" || !updatedProfile.avatar_url) {
+        throw new Error(profileResult?.error?.message || "The server did not return the updated profile photo.");
+      }
 
       if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
       photoPreviewUrl = null;
@@ -221,19 +273,22 @@ export function initialize() {
       resizedPhoto = null;
       photoOwnerUid = null;
       photoPicker.value = "";
-      authState.set({ avatarUrl: avatarDataUrl });
+      authState.set({ profile: { ...(authState.get().profile || {}), ...updatedProfile }, avatarUrl: null });
       photoSaveButton.hidden = true;
       photoRetryButton.hidden = true;
       photoCancelButton.hidden = true;
-      setPhotoStatus("Profile photo updated.", "success");
+      photoDeleteButton.hidden = false;
+      const refreshFailed = !profileResult?.ok;
+      setPhotoStatus(
+        refreshFailed ? "Profile photo updated, but your profile could not be refreshed." : "Profile photo updated.",
+        "success",
+      );
       showToast("Profile photo updated.", "success");
     } catch (error) {
       if (!isCurrentFirebaseUser(uid)) return;
-      const message = error?.message === "Avatar upload endpoint not configured yet"
-        ? `${error.message}. Please try again later.`
-        : resizedPhoto
-          ? error?.message || "Your photo couldn't be uploaded. Please try again."
-          : "This image couldn't be prepared. Choose another JPEG, PNG, or WebP image.";
+      const message = resizedPhoto
+        ? error?.message || "Your photo couldn't be uploaded. Please try again."
+        : "This image couldn't be prepared. Choose another JPEG, PNG, or WebP image.";
       photoSaveButton.hidden = true;
       photoRetryButton.hidden = false;
       photoCancelButton.hidden = false;
@@ -325,10 +380,11 @@ export function initialize() {
         ? `<span class="account-role-badge">${escapeHtml(role)}</span>`
         : '<span class="account-role-skeleton" aria-hidden="true"></span>';
     const year = memberSinceYear(state.profile);
+    const hasAvatar = Boolean(photoPreviewUrl || user.avatarUrl);
     identityRoot.innerHTML = `
       <button type="button" class="account-avatar-change" id="account-change-photo" aria-label="Change photo" title="Change photo">
         <span class="avatar account-avatar-circle"><span class="avatar-initials">${escapeHtml(user.initials)}</span></span>
-        <span class="account-camera-badge" aria-hidden="true"><span class="material-icons">photo_camera</span></span>
+        <span class="account-camera-badge" aria-hidden="true"${hasAvatar ? " hidden" : ""}><span class="material-icons">photo_camera</span></span>
       </button>
       <div class="account-page-identity-details">
         <strong title="${escapeHtml(user.displayName)}">${escapeHtml(user.displayName)}</strong>
@@ -338,7 +394,9 @@ export function initialize() {
       </div>`;
     const avatar = identityRoot.querySelector(".account-avatar-circle");
     if (avatar) mountUserAvatarImage(avatar, photoPreviewUrl || user.avatarUrl, user.displayName);
-    setPhotoControlsDisabled(uploadingPhoto);
+    photoActions.hidden = !selectedPhoto && !photoStatus.textContent && !user.avatarUrl;
+    photoDeleteButton.hidden = !user.avatarUrl || Boolean(selectedPhoto) || uploadingPhoto || deletingPhoto;
+    setPhotoControlsDisabled(uploadingPhoto || deletingPhoto);
 
     if (state.profileStatus === "error") {
       profileRoot.innerHTML = '<p class="account-load-error" role="alert">Your account details could not be loaded. Please try again later.</p>';
@@ -438,6 +496,7 @@ export function initialize() {
   photoSaveButton.addEventListener("click", uploadSelectedPhoto);
   photoRetryButton.addEventListener("click", uploadSelectedPhoto);
   photoCancelButton.addEventListener("click", clearPhotoSelection);
+  photoDeleteButton.addEventListener("click", deleteCurrentPhoto);
   tabsRoot.addEventListener("click", (event) => {
     const tab = event.target.closest("[role='tab']");
     if (!tab) return;

@@ -806,12 +806,24 @@
   min-height: 2.9em;
 }
 
+.dish-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.dish-card .card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
 .dish-foot {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: auto;
+  padding-top: var(--space-3);
 }
 
 .price {
@@ -1146,6 +1158,17 @@
   margin-top: 4px;
 }
 
+.menu-pickers-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.menu-pickers-row .menu-branch-picker {
+  margin-top: 0;
+}
+
 .menu-branch-picker {
   display: grid;
   gap: var(--space-1);
@@ -1165,6 +1188,12 @@
   background: var(--color-white);
   color: var(--color-charcoal);
   font-size: 14px;
+  cursor: pointer;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.menu-branch-picker select:hover:not(:disabled) {
+  border-color: #CFC6B9;
 }
 
 .menu-branch-picker select:focus-visible {
@@ -1543,10 +1572,10 @@
 }
 
 body.customer-site .container {
-  width: min(100%, 1536px);
-  max-width: 1536px;
+  width: 100%;
+  max-width: none;
   margin-inline: auto;
-  padding-inline: 64px;
+  padding-inline: 200px;
 }
 
 .customer-site:has(> main.customer-page-layout) main .hero::before {

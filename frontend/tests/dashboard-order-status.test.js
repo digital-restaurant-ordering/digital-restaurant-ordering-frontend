@@ -5,6 +5,7 @@ import {
   createOrderStatusController,
   createOrdersController,
   getAllowedOrderTransitions,
+  getOrderTransitionFromClick,
   renderOrderDetailsHtml,
   renderOrdersHtml,
 } from "../src/pages/admin/orders-controller.js";
@@ -31,6 +32,50 @@ test("computes exact backend-allowed transitions by status and role", () => {
   assert.deepEqual(getAllowedOrderTransitions("refunded", ADMIN_MEMBERSHIP, REST_A, BRANCH_A1), []);
   assert.deepEqual(getAllowedOrderTransitions("placed", CUSTOMER_MEMBERSHIP, REST_A, BRANCH_A1), []);
   assert.deepEqual(getAllowedOrderTransitions("placed", NULL_MANAGER, REST_A, BRANCH_A1), []);
+});
+
+test("rendered Accept and Cancel buttons delegate to status updates with their order and transition", async () => {
+  const html = renderOrdersHtml({
+    status: "ready",
+    branchId: BRANCH_A1,
+    limit: 20,
+    offset: 0,
+    total: 1,
+    orders: [{ id: ORDER_1, branch_id: BRANCH_A1, order_number: "ORD-1", status: "placed" }],
+  }, { memberships: ADMIN_MEMBERSHIP, restaurantId: REST_A });
+  assert.match(html, new RegExp(`data-order-transition="${ORDER_1}" data-next-status="accepted"`));
+  assert.match(html, new RegExp(`data-order-transition="${ORDER_1}" data-next-status="canceled"`));
+
+  const calls = [];
+  let order = { id: ORDER_1, branch_id: BRANCH_A1, status: "placed" };
+  const statusController = createOrderStatusController({
+    updateStatus: async (orderId, body) => {
+      calls.push({ orderId, body });
+      order = { ...order, status: body.status };
+      return { ok: true, status: 200, data: { success: true, order } };
+    },
+  });
+  for (const nextStatus of ["accepted", "canceled"]) {
+    const event = { target: { closest: (selector) => {
+      assert.equal(selector, "[data-order-transition]");
+      return { dataset: { orderTransition: ORDER_1, nextStatus } };
+    } } };
+    const transition = getOrderTransitionFromClick(event);
+    assert.deepEqual(transition, { orderId: ORDER_1, nextStatus });
+    const result = await statusController.transition({
+      ...transition,
+      branchId: BRANCH_A1,
+      restaurantId: REST_A,
+      accessibleBranches: BRANCHES,
+      loadedOrders: [order],
+      memberships: ADMIN_MEMBERSHIP,
+    });
+    assert.equal(result.ok, true);
+  }
+  assert.deepEqual(calls, [
+    { orderId: ORDER_1, body: { status: "accepted", note: null } },
+    { orderId: ORDER_1, body: { status: "canceled", note: null } },
+  ]);
 });
 
 test("updates order list and open detail modal only after backend success", async () => {

@@ -16,10 +16,12 @@ import {
   getDataBadgeText,
   renderOverviewHtml,
 } from "./overview-controller.js";
+import { bindAdminNavigation, getAdminPageTitle } from "./admin-router.js";
 import {
   createOrderDetailsController,
   createOrderStatusController,
   createOrdersController,
+  getOrderTransitionFromClick,
   renderOrderDetailsHtml,
   renderOrdersHtml,
 } from "./orders-controller.js";
@@ -1178,13 +1180,21 @@ async function render() {
   updateDataBadge();
 
   if (name !== lastRoute) {
+    if (lastRoute === "overview") overviewController.clear();
+    if (lastRoute === "orders") {
+      ordersController.clear();
+      orderDetailsController.clear();
+      modalStatusError = "";
+    }
+    if (lastRoute === "payments") paymentsController.clear();
     if (lastRoute === "menu") menuManagementController.clear();
     query = "";
     filter = "";
     lastRoute = name;
-    dialog.close();
+    if (dialog.open) dialog.close();
   }
 
+  document.title = getAdminPageTitle(name);
   $("title").textContent = NAV.find(([id]) => id === name)[1];
 
   document.querySelectorAll(".sidebar nav a").forEach((a) =>
@@ -1907,6 +1917,19 @@ document.querySelector("main").addEventListener("click", async (e) => {
   if (!d) return;
 
   const name = route();
+  const orderTransition = getOrderTransitionFromClick(e);
+  if (orderTransition) {
+    modalStatusError = "";
+    await orderStatusController.transition({
+      ...orderTransition,
+      branchId: selectedBranchId,
+      restaurantId: selectedRestaurantId,
+      accessibleBranches,
+      loadedOrders: ordersController.getState().orders,
+      memberships: dashboardMemberships,
+    });
+    return;
+  }
 
   if (d.paymentPage) {
     const current = paymentsController.getState();
@@ -2032,6 +2055,8 @@ document.querySelector("main").addEventListener("click", async (e) => {
         showToast(result.error?.message || `Unable to ${isRefund ? "refund" : "reject"} payment.`, "error");
       }
     };
+    return;
+  }
 
   if (d.branchCreate) {
     openBranchForm();
@@ -2166,20 +2191,6 @@ document.querySelector("main").addEventListener("click", async (e) => {
     });
   }
 
-  if (d.orderTransition) {
-    modalStatusError = "";
-
-    await orderStatusController.transition({
-      orderId: d.orderTransition,
-      nextStatus: d.nextStatus,
-      branchId: selectedBranchId,
-      restaurantId: selectedRestaurantId,
-      accessibleBranches,
-      loadedOrders: ordersController.getState().orders,
-      memberships: dashboardMemberships,
-    });
-  }
-
   if (d.ordersPage) {
     const current = ordersController.getState();
 
@@ -2241,7 +2252,7 @@ document.querySelector("main").addEventListener("click", async (e) => {
         "Couldn't load your account. Check the Firebase config and sign in.";
     }
   }
-}});
+});
 
 dialog.addEventListener("click", async (e) => {
   if (e.target.closest("[data-close]")) {
@@ -2249,14 +2260,13 @@ dialog.addEventListener("click", async (e) => {
     return;
   }
 
-  const btn = e.target.closest("[data-order-transition]");
+  const orderTransition = getOrderTransitionFromClick(e);
 
-  if (btn) {
+  if (orderTransition) {
     modalStatusError = "";
 
     await orderStatusController.transition({
-      orderId: btn.dataset.orderTransition,
-      nextStatus: btn.dataset.nextStatus,
+      ...orderTransition,
       branchId: selectedBranchId,
       restaurantId: selectedRestaurantId,
       accessibleBranches,
@@ -2579,12 +2589,20 @@ async function initializeAdmin() {
 
   renderSidebar($("sidebar-root"));
 
-  if (route() !== "overview" && route() !== "orders") {
-    orderService.onChange(async () => {
-      orders = (await orderService.list()).data;
-      draw();
-    });
-  }
+  bindAdminNavigation({
+    onNavigate: (nextView) => {
+      if (document.body.dataset.view === nextView) return;
+      document.body.dataset.view = nextView;
+      render();
+      window.scrollTo(0, 0);
+    },
+  });
+
+  orderService.onChange(async () => {
+    if (["overview", "orders", "payments", "menu", "staff", "tables", "branches", "restaurants"].includes(route())) return;
+    orders = (await orderService.list()).data;
+    draw();
+  });
 }
 
 initializeAdmin().catch((error) => {

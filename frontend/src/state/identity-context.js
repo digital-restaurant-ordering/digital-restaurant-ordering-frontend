@@ -21,7 +21,8 @@ export function getCustomerUser({ firebaseUser, profile, avatarUrl } = {}) {
   const initialsSource = displayName.trim();
   const parts = initialsSource.split(/[\s@._-]+/).filter(Boolean);
   const initials = ((parts[0]?.[0] || "?") + (parts[1]?.[0] || "")).toUpperCase();
-  return { displayName, email, initials, avatarUrl: typeof avatarUrl === "string" ? avatarUrl : "" };
+  const savedAvatarUrl = typeof profile?.avatar_url === "string" ? profile.avatar_url : "";
+  return { displayName, email, initials, avatarUrl: typeof avatarUrl === "string" && avatarUrl ? avatarUrl : savedAvatarUrl };
 }
 
 export function getCustomerRole({ memberships, profileStatus, membershipsStatus } = {}) {

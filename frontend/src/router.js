@@ -15,6 +15,7 @@ const routes = new Map([
   [ROUTES.cart, { navPath: ROUTES.cart, load: () => import("./pages/customer/cart.js") }],
   [ROUTES.checkout, { navPath: ROUTES.cart, load: () => import("./pages/customer/checkout.js") }],
   [ROUTES.account, { navPath: ROUTES.account, load: () => import("./pages/customer/account.js") }],
+  [ROUTES.notifications, { navPath: ROUTES.notifications, load: () => import("./pages/customer/notifications.js") }],
 ]);
 
 let pageCleanup = null;
